@@ -1375,7 +1375,7 @@ p {
 /* Expandable qty/expiry adjust drawer inside shopping row */
 .shopping-adjust-panel {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 108px minmax(0, 1fr);
   gap: 8px;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
@@ -2090,6 +2090,11 @@ p {
     width: 34px;
     height: 34px;
     min-height: 34px;
+    padding: 0;
+  }
+
+  .btn-icon svg {
+    flex-shrink: 0;
   }
 
   /* Auth split hero on desktop */
