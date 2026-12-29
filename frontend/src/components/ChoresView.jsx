@@ -320,7 +320,7 @@ export default function ChoresView({
   return (
     <>
       <div className="page-header">
-        <div>
+        <div className="page-header-copy">
           <h1 className="page-title">Chores &amp; Maintenance</h1>
           <p className="page-subtitle">
             Stay on top of recurring routines, baby care, and home maintenance. Marking a recurring task done automatically rolls the next due date forward.
@@ -418,14 +418,14 @@ export default function ChoresView({
         </select>
       </section>
 
-      <section className="surface-card">
-        {chores.length === 0 ? (
+      {chores.length === 0 ? (
+        <section className="surface-card">
           <div className="empty-state">
             <div className="empty-state-icon">
               <ClipboardCheck size={24} />
             </div>
             <h3>No chores match this view</h3>
-            <p style={{ maxWidth: 380, fontSize: 14 }}>
+            <p style={{ maxWidth: 360, fontSize: 14 }}>
               {choreFilters.status_filter || choreFilters.assigned_to
                 ? 'Try clearing your status or member filter to see all household tasks.'
                 : 'Add recurring tasks like sanitizing baby bottles, changing air filters, or taking out trash.'}
@@ -443,15 +443,16 @@ export default function ChoresView({
               Add Chore
             </button>
           </div>
-        ) : (
-          <div className="inventory-list">
-            {chores.map((chore) => {
-              const dueLabel = formatChoreDueLabel(chore);
-              const catColor = CATEGORY_COLORS[chore.category] || '#2D6A54';
-              const isCompleting = completingId === chore.id;
+        </section>
+      ) : (
+        <div className="card-stack">
+          {chores.map((chore) => {
+            const dueLabel = formatChoreDueLabel(chore);
+            const catColor = CATEGORY_COLORS[chore.category] || '#2D6A54';
+            const isCompleting = completingId === chore.id;
 
-              return (
-                <article key={chore.id} className="chore-row">
+            return (
+              <article key={chore.id} className="chore-row">
                   <div className="item-primary">
                     <div className="item-title-line">
                       <span className="cat-dot" style={{ background: catColor }} title={chore.category} />
@@ -550,8 +551,7 @@ export default function ChoresView({
               );
             })}
           </div>
-        )}
-      </section>
+      )}
 
       {modalOpen && (
         <ChoreModal

@@ -13,6 +13,7 @@ import {
   RotateCcw,
   Search,
   ShoppingCart,
+  SlidersHorizontal,
   Store,
 } from 'lucide-react';
 import { formatCurrency, formatExpiryLabel, formatQty, formatRelativeTime, getInitials } from '../utils';
@@ -31,9 +32,15 @@ export default function InventoryView({
 }) {
   const [auditMode, setAuditMode] = useState(false);
   const [verifiedIds, setVerifiedIds] = useState(() => new Set());
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   const expiringCount = (summary?.expired || 0) + (summary?.expiring_soon || 0);
   const lowTotal = (summary?.low_stock || 0) + (summary?.out_of_stock || 0);
+
+  const activeDrawerFilters =
+    (filters.location_id ? 1 : 0) +
+    (filters.store_id ? 1 : 0) +
+    (filters.sort && filters.sort !== 'name' ? 1 : 0);
 
   const groupedByRoom = useMemo(() => {
     const map = new Map();
@@ -66,7 +73,7 @@ export default function InventoryView({
   return (
     <>
       <div className="page-header">
-        <div>
+        <div className="page-header-copy">
           <h1 className="page-title">Household Inventory</h1>
           <p className="page-subtitle">
             Keep track of everything stocked at home. Items at or below minimum automatically appear on your Shopping Plan.
@@ -86,7 +93,7 @@ export default function InventoryView({
           <button
             id="open-shopping-shortcut"
             type="button"
-            className="btn btn-secondary"
+            className="btn btn-secondary desktop-only"
             onClick={onOpenShopping}
           >
             <ShoppingCart size={16} />
@@ -156,7 +163,7 @@ export default function InventoryView({
           >
             <span className="metric-label">Low or Out</span>
             <span className={`metric-value ${lowTotal > 0 ? 'warn' : ''}`}>{lowTotal}</span>
-            <span className="metric-hint">{summary?.out_of_stock || 0} completely out</span>
+            <span className="metric-hint">{summary?.out_of_stock || 0} out of stock</span>
           </button>
 
           <button
@@ -194,57 +201,89 @@ export default function InventoryView({
       )}
 
       <section className="toolbar" aria-label="Filter inventory">
-        <div className="toolbar-row">
-          <div className="search-box">
-            <Search size={16} />
-            <input
-              id="inventory-search"
-              className="input"
-              type="search"
-              placeholder="Search milk, diapers, barcode, brand, or notes..."
-              value={filters.search}
-              onChange={(e) => onFilterChange({ search: e.target.value })}
-            />
+        <div className="toolbar-desktop-grid">
+          <div className="toolbar-search-row">
+            <div className="search-box">
+              <Search size={16} />
+              <input
+                id="inventory-search"
+                className="input"
+                type="search"
+                placeholder="Search item, barcode, or brand..."
+                value={filters.search}
+                onChange={(e) => onFilterChange({ search: e.target.value })}
+              />
+            </div>
+
+            <button
+              id="mobile-filter-toggle"
+              type="button"
+              className={`btn btn-secondary filter-toggle-btn mobile-only ${
+                filtersOpen || activeDrawerFilters > 0 ? 'has-filters' : ''
+              }`}
+              onClick={() => setFiltersOpen((v) => !v)}
+              aria-expanded={filtersOpen}
+              aria-label="Toggle location, store, and sort filters"
+            >
+              <SlidersHorizontal size={16} />
+              {activeDrawerFilters > 0 && (
+                <span className="filter-count-dot tabular">{activeDrawerFilters}</span>
+              )}
+            </button>
           </div>
 
-          <select
-            id="filter-location"
-            className="select toolbar-select"
-            value={filters.location_id}
-            onChange={(e) => onFilterChange({ location_id: e.target.value })}
-            aria-label="Filter by storage location"
-          >
-            <option value="">All locations</option>
-            {meta.locations.map((loc) => (
-              <option key={loc.id} value={loc.id}>{loc.name}</option>
-            ))}
-          </select>
+          <div className={`filter-drawer ${filtersOpen ? 'open' : ''}`}>
+            <select
+              id="filter-location"
+              className="select"
+              value={filters.location_id}
+              onChange={(e) => onFilterChange({ location_id: e.target.value })}
+              aria-label="Filter by storage location"
+            >
+              <option value="">All locations</option>
+              {meta.locations.map((loc) => (
+                <option key={loc.id} value={loc.id}>{loc.name}</option>
+              ))}
+            </select>
 
-          <select
-            id="filter-store"
-            className="select toolbar-select"
-            value={filters.store_id}
-            onChange={(e) => onFilterChange({ store_id: e.target.value })}
-            aria-label="Filter by preferred store"
-          >
-            <option value="">All stores</option>
-            {meta.stores.map((st) => (
-              <option key={st.id} value={st.id}>{st.name}</option>
-            ))}
-          </select>
+            <select
+              id="filter-store"
+              className="select"
+              value={filters.store_id}
+              onChange={(e) => onFilterChange({ store_id: e.target.value })}
+              aria-label="Filter by preferred store"
+            >
+              <option value="">All stores</option>
+              {meta.stores.map((st) => (
+                <option key={st.id} value={st.id}>{st.name}</option>
+              ))}
+            </select>
 
-          <select
-            id="filter-sort"
-            className="select toolbar-select"
-            value={filters.sort}
-            onChange={(e) => onFilterChange({ sort: e.target.value })}
-            aria-label="Sort inventory"
-          >
-            <option value="name">Sort: A–Z</option>
-            <option value="quantity_asc">Sort: Lowest stock</option>
-            <option value="expiry">Sort: Expiring soonest</option>
-            <option value="updated">Sort: Recently updated</option>
-          </select>
+            <select
+              id="filter-sort"
+              className="select"
+              value={filters.sort}
+              onChange={(e) => onFilterChange({ sort: e.target.value })}
+              aria-label="Sort inventory"
+            >
+              <option value="name">Sort: A–Z</option>
+              <option value="quantity_asc">Sort: Lowest stock</option>
+              <option value="expiry">Sort: Expiring soonest</option>
+              <option value="updated">Sort: Recently updated</option>
+            </select>
+
+            {activeDrawerFilters > 0 && (
+              <div className="filter-drawer-footer">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => onFilterChange({ location_id: '', store_id: '', sort: 'name' })}
+                >
+                  Clear filters
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="pill-strip" role="group" aria-label="Category filter">
@@ -253,7 +292,7 @@ export default function InventoryView({
             className={`filter-pill ${!filters.category_id ? 'active' : ''}`}
             onClick={() => onFilterChange({ category_id: '' })}
           >
-            All Categories
+            All
           </button>
           {meta.categories.map((cat) => (
             <button
@@ -280,7 +319,7 @@ export default function InventoryView({
               <Package size={24} />
             </div>
             <h3>No matching household items</h3>
-            <p style={{ maxWidth: 380, fontSize: 14 }}>
+            <p style={{ maxWidth: 360, fontSize: 14 }}>
               Try clearing your filters or add a new item to start tracking your pantry, toiletries, or baby supplies.
             </p>
             <button type="button" className="btn btn-primary btn-sm" onClick={onAddClick} style={{ marginTop: 6 }}>
@@ -298,7 +337,7 @@ export default function InventoryView({
                   <MapPin size={16} color="var(--accent)" />
                   <span>{group.roomName}</span>
                   <span className="nav-badge tabular">
-                    {group.verifiedCount}/{group.items.length} verified
+                    {group.verifiedCount}/{group.items.length}
                   </span>
                 </div>
               </div>
@@ -365,7 +404,7 @@ export default function InventoryView({
                           aria-pressed={isVerified}
                         >
                           {isVerified ? <CheckCircle2 size={15} /> : <Check size={15} />}
-                          {isVerified ? 'Verified' : 'Mark Verified'}
+                          {isVerified ? 'Verified' : 'Verify'}
                         </button>
                       </div>
                     </article>
@@ -376,16 +415,16 @@ export default function InventoryView({
           ))}
         </div>
       ) : (
-        <section className="surface-card">
-          <div className="inventory-list">
-            {items.map((item) => {
-              const expLabel = formatExpiryLabel(item);
-              const priceLabel = formatCurrency(item.estimated_price);
-              const denom = Math.max(Number(item.target_quantity) || 1, Number(item.min_quantity) || 1, 1);
-              const pct = Math.min(100, Math.round((Number(item.quantity) / denom) * 100));
+        <div className="card-stack">
+          {items.map((item) => {
+            const expLabel = formatExpiryLabel(item);
+            const priceLabel = formatCurrency(item.estimated_price);
+            const denom = Math.max(Number(item.target_quantity) || 1, Number(item.min_quantity) || 1, 1);
+            const pct = Math.min(100, Math.round((Number(item.quantity) / denom) * 100));
 
-              return (
-                <article key={item.id} className="inventory-row">
+            return (
+              <article key={item.id} className="inventory-row">
+                <div className="inventory-row-top">
                   <div className="item-primary">
                     <div className="item-title-line">
                       <span
@@ -395,12 +434,11 @@ export default function InventoryView({
                       />
                       <span className="item-name">{item.name}</span>
                       {item.brand && <span className="item-brand">{item.brand}</span>}
-                      {item.stock_status === 'out' && <span className="status-pill out">Out of stock</span>}
-                      {item.stock_status === 'low' && <span className="status-pill low">Low stock</span>}
+                      {item.stock_status === 'out' && <span className="status-pill out">Out</span>}
+                      {item.stock_status === 'low' && <span className="status-pill low">Low</span>}
                     </div>
 
                     <div className="item-meta-line">
-                      {item.category_name && <span>{item.category_name}</span>}
                       {item.location_name && (
                         <span className="meta-tag">
                           <MapPin size={11} />
@@ -431,31 +469,45 @@ export default function InventoryView({
                       )}
                     </div>
                   </div>
+                </div>
 
-                  <div className="stock-meter-wrap inventory-col-meter">
-                    <div className="stock-meter-bar">
-                      <div className={`stock-meter-fill ${item.stock_status}`} style={{ width: `${pct}%` }} />
-                    </div>
+                <div className="stock-meter-wrap">
+                  <div className="stock-meter-bar">
+                    <div className={`stock-meter-fill ${item.stock_status}`} style={{ width: `${pct}%` }} />
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                     <span className="stock-sub">
                       Min {formatQty(item.min_quantity)} · Target {formatQty(item.target_quantity)} {item.unit}
                     </span>
-                  </div>
-
-                  <div className="inventory-col-expiry">
-                    {expLabel ? (
-                      <span className={`status-pill ${item.expiry_status === 'ok' ? 'ok' : item.expiry_status}`}>
+                    {expLabel && (
+                      <span className={`status-pill mobile-only ${item.expiry_status === 'ok' ? 'ok' : item.expiry_status}`}>
                         {item.expiry_status === 'expired' ? (
-                          <AlertTriangle size={12} />
+                          <AlertTriangle size={11} />
                         ) : (
-                          <CalendarClock size={12} />
+                          <CalendarClock size={11} />
                         )}
                         {expLabel}
                       </span>
-                    ) : (
-                      <span style={{ fontSize: 12.5, color: 'var(--ink-muted)' }}>No expiry</span>
                     )}
                   </div>
+                </div>
 
+                <div className="desktop-only">
+                  {expLabel ? (
+                    <span className={`status-pill ${item.expiry_status === 'ok' ? 'ok' : item.expiry_status}`}>
+                      {item.expiry_status === 'expired' ? (
+                        <AlertTriangle size={12} />
+                      ) : (
+                        <CalendarClock size={12} />
+                      )}
+                      {expLabel}
+                    </span>
+                  ) : (
+                    <span style={{ fontSize: 12.5, color: 'var(--ink-muted)' }}>No expiry</span>
+                  )}
+                </div>
+
+                <div className="inventory-row-bottom">
                   <div className="stepper" aria-label={`Adjust quantity for ${item.name}`}>
                     <button
                       type="button"
@@ -465,7 +517,7 @@ export default function InventoryView({
                       title="Decrease by 1"
                       aria-label={`Decrease ${item.name}`}
                     >
-                      <Minus size={14} />
+                      <Minus size={15} />
                     </button>
                     <span className="stepper-val">
                       {formatQty(item.quantity)} {item.unit}
@@ -477,7 +529,7 @@ export default function InventoryView({
                       title="Increase by 1"
                       aria-label={`Increase ${item.name}`}
                     >
-                      <Plus size={14} />
+                      <Plus size={15} />
                     </button>
                   </div>
 
@@ -495,7 +547,7 @@ export default function InventoryView({
                       }
                       aria-label={`Toggle shopping plan for ${item.name}`}
                     >
-                      <ShoppingCart size={15} />
+                      <ShoppingCart size={16} />
                     </button>
                     <button
                       type="button"
@@ -504,14 +556,14 @@ export default function InventoryView({
                       title="Edit item"
                       aria-label={`Edit ${item.name}`}
                     >
-                      <Edit3 size={15} />
+                      <Edit3 size={16} />
                     </button>
                   </div>
-                </article>
-              );
-            })}
-          </div>
-        </section>
+                </div>
+              </article>
+            );
+          })}
+        </div>
       )}
     </>
   );

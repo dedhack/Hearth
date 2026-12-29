@@ -270,7 +270,7 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
               </div>
             </div>
 
-            <div className="field-row-3">
+            <div className="field-row-compact">
               <div className="field">
                 <label htmlFor="item-qty">Current stock</label>
                 <input
@@ -301,23 +301,9 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
                   ))}
                 </datalist>
               </div>
-
-              <div className="field">
-                <label htmlFor="item-estimated-price">Estimated Price ($)</label>
-                <input
-                  id="item-estimated-price"
-                  className="input tabular"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  placeholder="e.g. 4.99"
-                  value={form.estimated_price}
-                  onChange={(e) => updateField('estimated_price', e.target.value)}
-                />
-              </div>
             </div>
 
-            <div className="field-row-3">
+            <div className="field-row-compact">
               <div className="field">
                 <label htmlFor="item-min">Min stock alert</label>
                 <input
@@ -329,7 +315,6 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
                   value={form.min_quantity}
                   onChange={(e) => updateField('min_quantity', e.target.value)}
                 />
-                <span className="field-hint">Auto-adds to Shopping Plan at or below this.</span>
               </div>
 
               <div className="field">
@@ -343,7 +328,22 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
                   value={form.target_quantity}
                   onChange={(e) => updateField('target_quantity', e.target.value)}
                 />
-                <span className="field-hint">Used to calculate how many to buy.</span>
+              </div>
+            </div>
+
+            <div className="field-row">
+              <div className="field">
+                <label htmlFor="item-estimated-price">Estimated Price ($)</label>
+                <input
+                  id="item-estimated-price"
+                  className="input tabular"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="e.g. 4.99"
+                  value={form.estimated_price}
+                  onChange={(e) => updateField('estimated_price', e.target.value)}
+                />
               </div>
 
               <div className="field">
@@ -355,7 +355,6 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
                   value={form.expiry_date}
                   onChange={(e) => updateField('expiry_date', e.target.value)}
                 />
-                <span className="field-hint">Optional for perishables &amp; medicine.</span>
               </div>
             </div>
 

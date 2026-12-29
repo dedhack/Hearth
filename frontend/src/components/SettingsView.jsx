@@ -44,6 +44,7 @@ export default function SettingsView({
   const [newPassword, setNewPassword] = useState('');
 
   const [error, setError] = useState('');
+  const [mobileSection, setMobileSection] = useState('household');
   const fileInputRef = useRef(null);
 
   async function runAction(fn, successMsg) {
@@ -138,7 +139,7 @@ export default function SettingsView({
   return (
     <>
       <div className="page-header">
-        <div>
+        <div className="page-header-copy">
           <h1 className="page-title">Household Settings</h1>
           <p className="page-subtitle">
             Manage family accounts, custom categories, storage rooms, stores, and NAS backups.
@@ -146,11 +147,44 @@ export default function SettingsView({
         </div>
       </div>
 
+      <div className="segmented-control mobile-only" role="tablist" aria-label="Settings sections">
+        <button
+          id="seg-settings-household"
+          type="button"
+          role="tab"
+          aria-selected={mobileSection === 'household'}
+          className={`segmented-btn ${mobileSection === 'household' ? 'active' : ''}`}
+          onClick={() => setMobileSection('household')}
+        >
+          Household
+        </button>
+        <button
+          id="seg-settings-organize"
+          type="button"
+          role="tab"
+          aria-selected={mobileSection === 'organize'}
+          className={`segmented-btn ${mobileSection === 'organize' ? 'active' : ''}`}
+          onClick={() => setMobileSection('organize')}
+        >
+          Organize
+        </button>
+        <button
+          id="seg-settings-backup"
+          type="button"
+          role="tab"
+          aria-selected={mobileSection === 'backup'}
+          className={`segmented-btn ${mobileSection === 'backup' ? 'active' : ''}`}
+          onClick={() => setMobileSection('backup')}
+        >
+          Backup
+        </button>
+      </div>
+
       {error && <div className="alert-banner error">{error}</div>}
 
       <div className="settings-grid">
         {/* Household Members */}
-        <section className="surface-card">
+        <section className={`surface-card ${mobileSection !== 'household' ? 'mobile-panel-hidden' : ''}`}>
           <div className="section-header">
             <h2>
               <Users size={18} color="var(--accent)" />
@@ -262,8 +296,8 @@ export default function SettingsView({
         </section>
 
         {/* Your Profile & Backup */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          <section className="surface-card">
+        <div className={`settings-col-stack ${mobileSection === 'organize' ? 'mobile-panel-hidden' : ''}`}>
+          <section className={`surface-card ${mobileSection !== 'household' ? 'mobile-panel-hidden' : ''}`}>
             <div className="section-header">
               <h2>Your Profile</h2>
             </div>
@@ -317,7 +351,7 @@ export default function SettingsView({
             </form>
           </section>
 
-          <section className="surface-card">
+          <section className={`surface-card ${mobileSection !== 'backup' ? 'mobile-panel-hidden' : ''}`}>
             <div className="section-header">
               <h2>
                 <Database size={18} color="var(--accent)" />
@@ -369,7 +403,7 @@ export default function SettingsView({
         </div>
 
         {/* Categories */}
-        <section className="surface-card">
+        <section className={`surface-card ${mobileSection !== 'organize' ? 'mobile-panel-hidden' : ''}`}>
           <div className="section-header">
             <h2>
               <Tag size={17} color="var(--accent)" />
@@ -414,7 +448,7 @@ export default function SettingsView({
         </section>
 
         {/* Storage Locations & Stores */}
-        <section className="surface-card">
+        <section className={`surface-card ${mobileSection !== 'organize' ? 'mobile-panel-hidden' : ''}`}>
           <div className="section-header">
             <h2>
               <MapPin size={17} color="var(--accent)" />

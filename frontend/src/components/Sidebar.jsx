@@ -10,11 +10,11 @@ import {
 import { getInitials } from '../utils';
 
 const NAV_ITEMS = [
-  { id: 'inventory', label: 'Inventory', mobileLabel: 'Inventory', icon: Package },
-  { id: 'shopping', label: 'Shopping Plan', mobileLabel: 'Shopping', icon: ShoppingCart },
-  { id: 'chores', label: 'Chores & Tasks', mobileLabel: 'Chores', icon: ClipboardCheck },
-  { id: 'expiring', label: 'Expiring & Log', mobileLabel: 'Expiring', icon: CalendarClock },
-  { id: 'settings', label: 'Settings', mobileLabel: 'Settings', icon: Settings },
+  { id: 'inventory', label: 'Inventory', mobileLabel: 'Inventory', title: 'Household Inventory', icon: Package },
+  { id: 'shopping', label: 'Shopping Plan', mobileLabel: 'Shopping', title: 'Shopping Plan', icon: ShoppingCart },
+  { id: 'chores', label: 'Chores & Tasks', mobileLabel: 'Chores', title: 'Chores & Tasks', icon: ClipboardCheck },
+  { id: 'expiring', label: 'Expiring & Log', mobileLabel: 'Expiring', title: 'Expiring & Activity', icon: CalendarClock },
+  { id: 'settings', label: 'Settings', mobileLabel: 'Settings', title: 'Settings', icon: Settings },
 ];
 
 export default function Sidebar({ activeTab, onSelectTab, user, summary, choresSummary, onLogout }) {
@@ -23,6 +23,8 @@ export default function Sidebar({ activeTab, onSelectTab, user, summary, choresS
   const overdueChores = summary?.overdue_chores ?? choresSummary?.overdue ?? 0;
   const dueTodayChores = summary?.due_today_chores ?? choresSummary?.due_today ?? 0;
   const choresDueCount = overdueChores + dueTodayChores;
+
+  const activeNavItem = NAV_ITEMS.find((n) => n.id === activeTab) || NAV_ITEMS[0];
 
   function getBadgeInfo(itemId) {
     if (itemId === 'shopping' && toBuyCount > 0) {
@@ -40,13 +42,16 @@ export default function Sidebar({ activeTab, onSelectTab, user, summary, choresS
   return (
     <>
       <header className="mobile-topbar">
-        <div className="sidebar-brand" style={{ padding: 0 }}>
-          <div className="brand-mark" style={{ width: 32, height: 32 }}>
-            <Home size={16} />
+        <div className="mobile-topbar-left">
+          <div className="brand-mark">
+            <Home size={17} />
           </div>
-          <span className="brand-wordmark" style={{ fontSize: 19 }}>Hearth</span>
+          <div className="mobile-topbar-title">
+            <span className="mobile-topbar-brand">Hearth</span>
+            <span className="mobile-topbar-section">{activeNavItem.title}</span>
+          </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div className="mobile-topbar-right">
           <span
             className="avatar avatar-xs"
             style={{ background: user.avatar_color || '#2D6A54' }}
@@ -61,7 +66,7 @@ export default function Sidebar({ activeTab, onSelectTab, user, summary, choresS
             title="Sign out"
             aria-label="Sign out"
           >
-            <LogOut size={16} />
+            <LogOut size={17} />
           </button>
         </div>
       </header>
@@ -149,7 +154,7 @@ export default function Sidebar({ activeTab, onSelectTab, user, summary, choresS
               onClick={() => onSelectTab(item.id)}
             >
               <span className="mobile-nav-icon-wrap">
-                <Icon size={18} />
+                <Icon size={19} strokeWidth={isActive ? 2.25 : 1.9} />
                 {badge !== null && (
                   <span className={`mobile-nav-badge ${badge.tone}`}>
                     {badge.count > 99 ? '99+' : badge.count}
