@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from . import config, database
 from .routers import auth as auth_router
 from .routers import backup as backup_router
+from .routers import chores as chores_router
 from .routers import inventory as inventory_router
 from .routers import shopping as shopping_router
 
@@ -40,6 +41,7 @@ app.add_middleware(
 app.include_router(auth_router.router)
 app.include_router(inventory_router.router)
 app.include_router(shopping_router.router)
+app.include_router(chores_router.router)
 app.include_router(backup_router.router)
 
 

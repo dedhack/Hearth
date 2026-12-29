@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
+import urllib.parse
+import urllib.request
 from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
 from .. import auth, config, database, models
+from .chores import get_chore_counts
 
 router = APIRouter(prefix="/api/inventory", tags=["inventory"])
 
@@ -64,6 +68,9 @@ def enrich_item(row: sqlite3.Row) -> dict[str, Any]:
         except ValueError:
             expiry_status = "none"
 
+    est_price = item.get("estimated_price")
+    item["estimated_price"] = round(float(est_price), 2) if est_price is not None else None
+    item["barcode"] = str(item.get("barcode") or "")
     item["force_shopping"] = force_shopping
     item["stock_status"] = stock_status
     item["needs_restock"] = needs_restock
@@ -77,11 +84,76 @@ def _fmt_qty(val: float) -> str:
     return str(int(val)) if float(val).is_integer() else f"{val:g}"
 
 
+def _infer_unit_from_off(product: dict[str, Any]) -> str:
+    raw = f"{product.get('packaging') or ''} {product.get('quantity') or ''}".lower()
+    for unit in ("bottle", "carton", "can", "box", "bag", "pack", "jar", "tub", "tube", "tin", "roll"):
+        if unit in raw:
+            return unit
+    return "pcs"
+
+
+def _lookup_openfoodfacts(code: str) -> dict[str, str] | None:
+    encoded = urllib.parse.quote(code, safe="")
+    url = f"https://world.openfoodfacts.org/api/v2/product/{encoded}.json"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "HearthHousehold/1.0 (+https://github.com/hearth)",
+            "Accept": "application/json",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=3) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    if data.get("status") != 1 or not isinstance(data.get("product"), dict):
+        return None
+    product = data["product"]
+    name = str(
+        product.get("product_name")
+        or product.get("product_name_en")
+        or product.get("generic_name")
+        or ""
+    ).strip()
+    if not name:
+        return None
+    brands_raw = str(product.get("brands") or "").strip()
+    brand = brands_raw.split(",")[0].strip() if brands_raw else ""
+    unit = _infer_unit_from_off(product)
+    return {"name": name, "brand": brand, "unit": unit}
+
+
+@router.get("/barcode/{code}")
+def lookup_barcode(
+    code: str,
+    _: dict[str, Any] = Depends(auth.get_current_user),
+) -> dict[str, Any]:
+    cleaned = code.strip()
+    if not cleaned:
+        return {"found": False, "source": "none", "suggestion": None}
+
+    with database.get_conn() as conn:
+        row = conn.execute(
+            ITEM_SELECT_SQL + " WHERE i.barcode = ? AND i.barcode != '' LIMIT 1",
+            (cleaned,),
+        ).fetchone()
+    if row is not None:
+        return {"found": True, "source": "local", "item": enrich_item(row)}
+
+    try:
+        suggestion = _lookup_openfoodfacts(cleaned)
+        if suggestion is not None:
+            return {"found": True, "source": "openfoodfacts", "suggestion": suggestion}
+    except Exception:
+        pass
+
+    return {"found": False, "source": "none", "suggestion": None}
+
+
 @router.get("/summary")
 def inventory_summary(_: dict[str, Any] = Depends(auth.get_current_user)) -> dict[str, Any]:
     with database.get_conn() as conn:
         rows = conn.execute(ITEM_SELECT_SQL).fetchall()
         extras_count = conn.execute("SELECT COUNT(*) FROM shopping_extras WHERE checked = 0").fetchone()[0]
+        chore_counts = get_chore_counts(conn)
 
     items = [enrich_item(r) for r in rows]
     total_items = len(items)
@@ -98,6 +170,8 @@ def inventory_summary(_: dict[str, Any] = Depends(auth.get_current_user)) -> dic
         "to_buy_count": needs_restock + extras_count,
         "expired": expired,
         "expiring_soon": expiring_soon,
+        "overdue_chores": chore_counts["overdue"],
+        "due_today_chores": chore_counts["due_today"],
     }
 
 
@@ -116,8 +190,8 @@ def list_items(
 
     if search:
         like = f"%{search.strip()}%"
-        clauses.append("(i.name LIKE ? OR i.brand LIKE ? OR i.notes LIKE ?)")
-        params.extend([like, like, like])
+        clauses.append("(i.name LIKE ? OR i.brand LIKE ? OR i.notes LIKE ? OR i.barcode LIKE ?)")
+        params.extend([like, like, like, like])
     if category_id is not None:
         clauses.append("i.category_id = ?")
         params.append(category_id)
@@ -164,14 +238,17 @@ def create_item(
 ) -> dict[str, Any]:
     now = database.utc_now_iso()
     exp_str = payload.expiry_date.isoformat() if payload.expiry_date else None
+    est_price = round(float(payload.estimated_price), 2) if payload.estimated_price is not None else None
+    barcode = payload.barcode.strip()
     with database.get_conn() as conn:
         cur = conn.execute(
             """
             INSERT INTO items (
                 name, brand, category_id, location_id, store_id,
                 quantity, unit, min_quantity, target_quantity,
-                expiry_date, notes, force_shopping, updated_by, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                expiry_date, notes, force_shopping, estimated_price, barcode,
+                updated_by, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 payload.name.strip(),
@@ -186,6 +263,8 @@ def create_item(
                 exp_str,
                 payload.notes.strip(),
                 1 if payload.force_shopping else 0,
+                est_price,
+                barcode,
                 user["id"],
                 now,
                 now,
@@ -218,6 +297,7 @@ def update_item(
 
         data = payload.model_dump(exclude_unset=True)
         clear_expiry = data.pop("clear_expiry_date", False)
+        clear_price = data.pop("clear_estimated_price", False)
 
         updates: dict[str, Any] = {}
         for field in (
@@ -231,12 +311,22 @@ def update_item(
             "min_quantity",
             "target_quantity",
             "notes",
+            "barcode",
         ):
             if field in data:
                 val = data[field]
                 if isinstance(val, str):
                     val = val.strip()
+                elif field == "barcode" and val is None:
+                    val = ""
                 updates[field] = val
+
+        if clear_price:
+            updates["estimated_price"] = None
+        elif "estimated_price" in data:
+            updates["estimated_price"] = (
+                round(float(data["estimated_price"]), 2) if data["estimated_price"] is not None else None
+            )
 
         if "force_shopping" in data:
             updates["force_shopping"] = 1 if data["force_shopping"] else 0

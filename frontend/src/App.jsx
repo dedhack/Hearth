@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, setStoredToken } from './api';
 import AuthScreen from './components/AuthScreen';
+import ChoresView from './components/ChoresView';
 import ExpiringView from './components/ExpiringView';
 import InventoryView from './components/InventoryView';
 import ItemModal from './components/ItemModal';
@@ -18,7 +19,26 @@ export default function App() {
   const [summary, setSummary] = useState(null);
   const [items, setItems] = useState([]);
   const [allItemsForExpiry, setAllItemsForExpiry] = useState([]);
-  const [shoppingData, setShoppingData] = useState({ inventory_items: [], extra_items: [], total_needed: 0 });
+  const [shoppingData, setShoppingData] = useState({
+    inventory_items: [],
+    extra_items: [],
+    total_needed: 0,
+    estimated_total: 0,
+    store_totals: {},
+  });
+  const [spendSummary, setSpendSummary] = useState({
+    total_30d: 0,
+    purchase_count_30d: 0,
+    by_store: [],
+    recent_purchases: [],
+  });
+  const [chores, setChores] = useState([]);
+  const [choresSummary, setChoresSummary] = useState({
+    total: 0,
+    overdue: 0,
+    due_today: 0,
+    upcoming: 0,
+  });
   const [activity, setActivity] = useState([]);
   const [members, setMembers] = useState([]);
 
@@ -29,6 +49,10 @@ export default function App() {
     store_id: '',
     status_filter: '',
     sort: 'name',
+  });
+  const [choreFilters, setChoreFilters] = useState({
+    status_filter: '',
+    assigned_to: '',
   });
   const [shoppingStoreId, setShoppingStoreId] = useState('');
 
@@ -71,11 +95,32 @@ export default function App() {
 
   const refreshCore = useCallback(async () => {
     if (!user) return;
-    const [metaRes, summaryRes, allItemsRes, shoppingRes, activityRes, membersRes] = await Promise.all([
+    const [
+      metaRes,
+      summaryRes,
+      allItemsRes,
+      shoppingRes,
+      spendRes,
+      choresSummaryRes,
+      activityRes,
+      membersRes,
+    ] = await Promise.all([
       api.meta(),
       api.summary(),
       api.listItems({ sort: 'expiry' }),
       api.shoppingList(shoppingStoreId || undefined),
+      api.spendSummary().catch(() => ({
+        total_30d: 0,
+        purchase_count_30d: 0,
+        by_store: [],
+        recent_purchases: [],
+      })),
+      api.choresSummary().catch(() => ({
+        total: 0,
+        overdue: 0,
+        due_today: 0,
+        upcoming: 0,
+      })),
       api.activity(50),
       api.listMembers(),
     ]);
@@ -83,6 +128,8 @@ export default function App() {
     setSummary(summaryRes);
     setAllItemsForExpiry(allItemsRes);
     setShoppingData(shoppingRes);
+    setSpendSummary(spendRes);
+    setChoresSummary(choresSummaryRes);
     setActivity(activityRes);
     setMembers(membersRes);
   }, [user, shoppingStoreId]);
@@ -93,9 +140,15 @@ export default function App() {
     setItems(list);
   }, [user, filters]);
 
+  const refreshChores = useCallback(async () => {
+    if (!user) return;
+    const list = await api.listChores(choreFilters).catch(() => []);
+    setChores(list);
+  }, [user, choreFilters]);
+
   const refreshAll = useCallback(async () => {
-    await Promise.all([refreshCore(), refreshFilteredItems()]);
-  }, [refreshCore, refreshFilteredItems]);
+    await Promise.all([refreshCore(), refreshFilteredItems(), refreshChores()]);
+  }, [refreshCore, refreshFilteredItems, refreshChores]);
 
   useEffect(() => {
     if (user) {
@@ -109,8 +162,18 @@ export default function App() {
     }
   }, [user, refreshFilteredItems]);
 
+  useEffect(() => {
+    if (user) {
+      refreshChores().catch(() => {});
+    }
+  }, [user, refreshChores]);
+
   function handleFilterChange(patch) {
     setFilters((prev) => ({ ...prev, ...patch }));
+  }
+
+  function handleChoreFilterChange(patch) {
+    setChoreFilters((prev) => ({ ...prev, ...patch }));
   }
 
   async function handleLogout() {
@@ -185,6 +248,34 @@ export default function App() {
     await refreshAll();
   }
 
+  async function handleCreateChore(payload) {
+    await api.createChore(payload);
+    showToast(`Added chore "${payload.title}"`);
+    await refreshAll();
+  }
+
+  async function handleUpdateChore(id, payload) {
+    await api.updateChore(id, payload);
+    showToast(`Updated "${payload.title}"`);
+    await refreshAll();
+  }
+
+  async function handleDeleteChore(chore) {
+    await api.deleteChore(chore.id);
+    showToast(`Deleted "${chore.title}"`);
+    await refreshAll();
+  }
+
+  async function handleCompleteChore(chore) {
+    const updated = await api.completeChore(chore.id);
+    if (updated?.due_date && updated?.frequency_days) {
+      showToast(`Completed "${chore.title}" — next due ${updated.due_date}`);
+    } else {
+      showToast(`Completed "${chore.title}"`);
+    }
+    await refreshAll();
+  }
+
   if (booting) {
     return (
       <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: 'var(--ink-secondary)' }}>
@@ -212,6 +303,7 @@ export default function App() {
         onSelectTab={setActiveTab}
         user={user}
         summary={summary}
+        choresSummary={choresSummary}
         onLogout={handleLogout}
       />
 
@@ -240,6 +332,7 @@ export default function App() {
         {activeTab === 'shopping' && (
           <ShoppingView
             shoppingData={shoppingData}
+            spendSummary={spendSummary}
             meta={meta}
             selectedStoreId={shoppingStoreId}
             onSelectStore={setShoppingStoreId}
@@ -248,6 +341,21 @@ export default function App() {
             onDeleteExtra={handleDeleteExtra}
             onPurchaseItem={handlePurchaseItem}
             onBatchPurchase={handleBatchPurchase}
+            onToast={showToast}
+          />
+        )}
+
+        {activeTab === 'chores' && (
+          <ChoresView
+            chores={chores}
+            choresSummary={choresSummary}
+            members={members}
+            choreFilters={choreFilters}
+            onFilterChange={handleChoreFilterChange}
+            onCreateChore={handleCreateChore}
+            onUpdateChore={handleUpdateChore}
+            onDeleteChore={handleDeleteChore}
+            onCompleteChore={handleCompleteChore}
           />
         )}
 

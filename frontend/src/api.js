@@ -82,6 +82,7 @@ export const api = {
   updateItem: (id, data) => request(`/api/inventory/items/${id}`, { method: 'PATCH', body: data }),
   adjustItem: (id, delta) => request(`/api/inventory/items/${id}/adjust`, { method: 'POST', body: { delta } }),
   deleteItem: (id) => request(`/api/inventory/items/${id}`, { method: 'DELETE' }),
+  lookupBarcode: (code) => request(`/api/inventory/barcode/${encodeURIComponent(code)}`),
   activity: (limit = 50) => request(`/api/inventory/activity?limit=${limit}`),
 
   createCategory: (data) => request('/api/inventory/categories', { method: 'POST', body: data }),
@@ -91,16 +92,32 @@ export const api = {
   createStore: (name) => request('/api/inventory/stores', { method: 'POST', body: { name } }),
   deleteStore: (id) => request(`/api/inventory/stores/${id}`, { method: 'DELETE' }),
 
-  // Shopping
+  // Shopping & Spend
   shoppingList: (storeId) => {
     const suffix = storeId ? `?store_id=${storeId}` : '';
     return request(`/api/shopping${suffix}`);
   },
+  spendSummary: () => request('/api/shopping/spend-summary'),
   addShoppingExtra: (data) => request('/api/shopping/extras', { method: 'POST', body: data }),
   toggleShoppingExtra: (id) => request(`/api/shopping/extras/${id}/toggle`, { method: 'PATCH' }),
   deleteShoppingExtra: (id) => request(`/api/shopping/extras/${id}`, { method: 'DELETE' }),
   purchaseItem: (id, data = {}) => request(`/api/shopping/purchase/${id}`, { method: 'POST', body: data }),
   batchPurchase: (entries) => request('/api/shopping/batch-purchase', { method: 'POST', body: { entries } }),
+
+  // Chores & Maintenance
+  listChores: (params = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request(`/api/chores${suffix}`);
+  },
+  choresSummary: () => request('/api/chores/summary'),
+  createChore: (data) => request('/api/chores', { method: 'POST', body: data }),
+  updateChore: (id, data) => request(`/api/chores/${id}`, { method: 'PATCH', body: data }),
+  deleteChore: (id) => request(`/api/chores/${id}`, { method: 'DELETE' }),
+  completeChore: (id) => request(`/api/chores/${id}/complete`, { method: 'POST' }),
 
   // Backup
   downloadBackup: async (format) => {

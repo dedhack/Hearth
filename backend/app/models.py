@@ -61,6 +61,21 @@ class SimpleTaxonomyIn(BaseModel):
     name: str = Field(min_length=1, max_length=50)
 
 
+def _empty_to_none(v):
+    if v == "" or v is None:
+        return None
+    return v
+
+
+def _clean_frequency_days(v):
+    if v == "" or v is None:
+        return None
+    val = int(v)
+    if val < 0:
+        raise ValueError("frequency_days must be >= 0")
+    return None if val == 0 else val
+
+
 class ItemCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     brand: str = Field(default="", max_length=80)
@@ -74,6 +89,13 @@ class ItemCreate(BaseModel):
     expiry_date: date | None = None
     notes: str = Field(default="", max_length=500)
     force_shopping: bool = False
+    estimated_price: float | None = Field(default=None, ge=0)
+    barcode: str = Field(default="", max_length=64)
+
+    @field_validator("expiry_date", "estimated_price", mode="before")
+    @classmethod
+    def coerce_empty_optional(cls, v):
+        return _empty_to_none(v)
 
 
 class ItemUpdate(BaseModel):
@@ -90,6 +112,14 @@ class ItemUpdate(BaseModel):
     clear_expiry_date: bool = False
     notes: str | None = Field(default=None, max_length=500)
     force_shopping: bool | None = None
+    estimated_price: float | None = Field(default=None, ge=0)
+    clear_estimated_price: bool = False
+    barcode: str | None = Field(default=None, max_length=64)
+
+    @field_validator("expiry_date", "estimated_price", mode="before")
+    @classmethod
+    def coerce_empty_optional(cls, v):
+        return _empty_to_none(v)
 
 
 class AdjustStockRequest(BaseModel):
@@ -103,11 +133,23 @@ class ShoppingExtraCreate(BaseModel):
     category_id: int | None = None
     store_id: int | None = None
     notes: str = Field(default="", max_length=300)
+    estimated_price: float | None = Field(default=None, ge=0)
+
+    @field_validator("estimated_price", mode="before")
+    @classmethod
+    def coerce_empty_optional(cls, v):
+        return _empty_to_none(v)
 
 
 class PurchaseInventoryItemRequest(BaseModel):
     purchased_quantity: float | None = Field(default=None, gt=0)
     new_expiry_date: date | None = None
+    unit_price: float | None = Field(default=None, ge=0)
+
+    @field_validator("new_expiry_date", "unit_price", mode="before")
+    @classmethod
+    def coerce_empty_optional(cls, v):
+        return _empty_to_none(v)
 
 
 class BatchPurchaseEntry(BaseModel):
@@ -115,7 +157,53 @@ class BatchPurchaseEntry(BaseModel):
     id: int
     purchased_quantity: float | None = Field(default=None, gt=0)
     new_expiry_date: date | None = None
+    unit_price: float | None = Field(default=None, ge=0)
+
+    @field_validator("new_expiry_date", "unit_price", mode="before")
+    @classmethod
+    def coerce_empty_optional(cls, v):
+        return _empty_to_none(v)
 
 
 class BatchPurchaseRequest(BaseModel):
     entries: list[BatchPurchaseEntry] = Field(min_length=1)
+
+
+class ChoreCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=140)
+    category: str = Field(default="Cleaning", max_length=50)
+    assigned_to: int | None = None
+    frequency_days: int | None = Field(default=None, ge=1, le=3650)
+    due_date: date | None = None
+    notes: str = Field(default="", max_length=500)
+
+    @field_validator("due_date", "assigned_to", mode="before")
+    @classmethod
+    def coerce_empty_optional(cls, v):
+        return _empty_to_none(v)
+
+    @field_validator("frequency_days", mode="before")
+    @classmethod
+    def coerce_frequency(cls, v):
+        return _clean_frequency_days(v)
+
+
+class ChoreUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=140)
+    category: str | None = Field(default=None, max_length=50)
+    assigned_to: int | None = None
+    frequency_days: int | None = Field(default=None, ge=1, le=3650)
+    due_date: date | None = None
+    clear_due_date: bool = False
+    notes: str | None = Field(default=None, max_length=500)
+
+    @field_validator("due_date", "assigned_to", mode="before")
+    @classmethod
+    def coerce_empty_optional(cls, v):
+        return _empty_to_none(v)
+
+    @field_validator("frequency_days", mode="before")
+    @classmethod
+    def coerce_frequency(cls, v):
+        return _clean_frequency_days(v)
+

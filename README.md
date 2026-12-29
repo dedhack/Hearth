@@ -4,14 +4,17 @@ A calm, lightweight, self-hosted web app for managing your household on a **UGRE
 
 Built with **Python (FastAPI)**, **React (Vite + Vanilla CSS)**, and **SQLite** in a single container with zero external database dependencies.
 
-## Features (v1 — Household Inventory & Shopping Plan)
+## Features
 
-- **Individual Household Accounts**: Separate logins for each family member (Admin + Member roles) with activity tracking showing who updated or restocked each item.
-- **Household Inventory**: Track groceries, baby items, toiletries, cleaning supplies, medicine, and more with quick `−` / `+` stock steppers, minimum restock alerts, and target stock levels.
-- **Auto-Generated Shopping Plan**: Any item at or below its minimum threshold (or manually pinned) appears on your **Shopping Plan**, grouped by **Preferred Store** (Costco, Supermarket, Target, Pharmacy, etc.).
-- **One-Tap & Batch Restock**: Check off items while shopping (plus one-off extra items) and restock your entire basket into inventory in one click — with optional updated expiration dates.
-- **Expiration Date Tracking**: Highlights expired and soon-to-expire groceries, baby formula, and medicine.
-- **Customizable Taxonomy & Backups**: Add/remove custom categories, storage locations, and preferred stores; export CSV spreadsheets or full JSON backups (with Admin JSON import).
+- **Individual Household Accounts**: Separate logins for each family member (Admin + Member roles) with activity tracking showing who updated, restocked, or completed each task.
+- **Household Inventory & Quick Audit Mode**: Track groceries, baby items, toiletries, cleaning supplies, medicine, and more with quick `−` / `+` stock steppers, minimum restock alerts, target stock levels, estimated unit prices, and a **Quick Audit Mode** for walking room-by-room with large steppers and one-tap **Mark Verified** feedback.
+- **Barcode / UPC Lookup**: Store barcodes/UPCs on items, search inventory by barcode, and auto-fill item details from your local catalog or Open Food Facts directly inside the Add/Edit Item modal.
+- **Auto-Generated Shopping Plan & Budget Tracking**: Items at or below their minimum threshold (or manually pinned) appear on your **Shopping Plan** grouped by **Preferred Store**, complete with an **Estimated Trip Total**, per-store subtotal pills, optional `Est. $` pricing on one-off extras, and a one-tap **Copy List** button that copies a store-grouped plain-text checklist for WhatsApp/iMessage.
+- **One-Tap Restock & 30-Day Spend Summary**: Check off items while shopping and restock your entire basket into inventory in one click (with optional updated expiration dates and unit prices), automatically recording purchase history for the **30-Day Spend** summary by store.
+- **Chores & Maintenance**: Schedule one-time or recurring household routines (Daily, Weekly, Bi-weekly, Monthly, Quarterly, or custom intervals), assign family members, filter by status (Overdue, Due Today, Upcoming) with live nav badges, and tap **Mark Done** to automatically roll the next due date forward and log completion.
+- **Expiration Date Tracking**: Highlights expired and soon-to-expire groceries, baby formula, and medicine alongside a full household activity log.
+- **Installable Mobile PWA**: Responsive mobile-first layout with a 5-tab bottom navigation bar, web app manifest, and app icon so family members can add Hearth directly to their phone home screen from your UGREEN NAS.
+- **Customizable Taxonomy, Migrations & Backups**: Add/remove custom categories, storage locations, and preferred stores; automatic backward-compatible SQLite schema migrations on upgrade; export CSV spreadsheets (including estimated prices and barcodes) or full JSON backups (including chores, prices, and barcodes) with Admin JSON import.
 
 ---
 

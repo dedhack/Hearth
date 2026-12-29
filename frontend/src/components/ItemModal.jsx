@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Trash2, X } from 'lucide-react';
+import { Barcode, Search, Trash2, X } from 'lucide-react';
+import { api } from '../api';
 import { COMMON_UNITS } from '../utils';
 
 export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
@@ -15,11 +16,15 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
     min_quantity: '1',
     target_quantity: '2',
     expiry_date: '',
+    estimated_price: '',
+    barcode: '',
     notes: '',
     force_shopping: false,
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [lookingUp, setLookingUp] = useState(false);
+  const [lookupStatus, setLookupStatus] = useState(null); // { tone: 'success'|'info'|'error', text: string }
 
   useEffect(() => {
     if (item) {
@@ -34,6 +39,11 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
         min_quantity: String(item.min_quantity ?? 1),
         target_quantity: String(item.target_quantity ?? 2),
         expiry_date: item.expiry_date || '',
+        estimated_price:
+          item.estimated_price !== null && item.estimated_price !== undefined
+            ? String(item.estimated_price)
+            : '',
+        barcode: item.barcode || '',
         notes: item.notes || '',
         force_shopping: Boolean(item.force_shopping),
       });
@@ -42,6 +52,63 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
 
   function updateField(key, value) {
     setForm((prev) => ({ ...prev, [key]: value }));
+    if (key === 'barcode' && lookupStatus) {
+      setLookupStatus(null);
+    }
+  }
+
+  async function handleBarcodeLookup() {
+    const code = form.barcode.trim();
+    if (!code) return;
+    setLookingUp(true);
+    setLookupStatus(null);
+    try {
+      const res = await api.lookupBarcode(code);
+      if (res?.found && res.source === 'local' && res.item) {
+        const matched = res.item;
+        setForm((prev) => ({
+          ...prev,
+          name: matched.name || prev.name,
+          brand: matched.brand || prev.brand,
+          unit: matched.unit || prev.unit,
+          estimated_price:
+            matched.estimated_price !== null && matched.estimated_price !== undefined
+              ? String(matched.estimated_price)
+              : prev.estimated_price,
+          category_id: matched.category_id ?? prev.category_id,
+          location_id: matched.location_id ?? prev.location_id,
+          store_id: matched.store_id ?? prev.store_id,
+        }));
+        setLookupStatus({
+          tone: 'success',
+          text: `Found in your inventory: "${matched.name}" — details auto-filled.`,
+        });
+      } else if (res?.found && res.suggestion) {
+        const sug = res.suggestion;
+        setForm((prev) => ({
+          ...prev,
+          name: sug.name || prev.name,
+          brand: sug.brand || prev.brand,
+          unit: sug.unit || prev.unit,
+        }));
+        setLookupStatus({
+          tone: 'success',
+          text: `Found via ${res.source === 'openfoodfacts' ? 'Open Food Facts' : res.source}: "${sug.name || code}" — fields auto-filled.`,
+        });
+      } else {
+        setLookupStatus({
+          tone: 'info',
+          text: `No product match found for "${code}". Enter details below and save to remember this barcode.`,
+        });
+      }
+    } catch (err) {
+      setLookupStatus({
+        tone: 'error',
+        text: err.message || 'Barcode lookup failed. You can still enter details manually.',
+      });
+    } finally {
+      setLookingUp(false);
+    }
   }
 
   async function handleSubmit(e) {
@@ -49,6 +116,8 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
     setError('');
     setSaving(true);
     try {
+      const hasPrice = form.estimated_price !== '' && form.estimated_price !== null;
+      const parsedPrice = hasPrice ? Math.max(0, Number(form.estimated_price)) : null;
       const payload = {
         name: form.name.trim(),
         brand: form.brand.trim(),
@@ -61,6 +130,9 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
         target_quantity: Math.max(0, Number(form.target_quantity || 0)),
         expiry_date: form.expiry_date || null,
         clear_expiry_date: isEdit && !form.expiry_date,
+        estimated_price: Number.isNaN(parsedPrice) ? null : parsedPrice,
+        clear_estimated_price: isEdit && !hasPrice,
+        barcode: form.barcode.trim(),
         notes: form.notes.trim(),
         force_shopping: Boolean(form.force_shopping),
       };
@@ -84,6 +156,44 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
         <form onSubmit={handleSubmit}>
           <div className="modal-body">
             {error && <div className="alert-banner error">{error}</div>}
+
+            <div className="field">
+              <label htmlFor="item-barcode">Barcode / UPC (optional)</label>
+              <div className="barcode-input-row">
+                <div className="barcode-input-wrap">
+                  <Barcode size={16} />
+                  <input
+                    id="item-barcode"
+                    className="input tabular"
+                    type="text"
+                    placeholder="Scan or enter UPC / EAN code..."
+                    value={form.barcode}
+                    onChange={(e) => updateField('barcode', e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && form.barcode.trim()) {
+                        e.preventDefault();
+                        handleBarcodeLookup();
+                      }
+                    }}
+                  />
+                </div>
+                <button
+                  id="barcode-lookup-btn"
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleBarcodeLookup}
+                  disabled={!form.barcode.trim() || lookingUp}
+                >
+                  <Search size={14} />
+                  {lookingUp ? 'Looking up...' : 'Lookup'}
+                </button>
+              </div>
+              {lookupStatus && (
+                <div className={`lookup-status lookup-status--${lookupStatus.tone}`} role="status">
+                  {lookupStatus.text}
+                </div>
+              )}
+            </div>
 
             <div className="field-row">
               <div className="field">
@@ -193,20 +303,23 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
               </div>
 
               <div className="field">
-                <label htmlFor="item-expiry">Expiration date</label>
+                <label htmlFor="item-estimated-price">Estimated Price ($)</label>
                 <input
-                  id="item-expiry"
+                  id="item-estimated-price"
                   className="input tabular"
-                  type="date"
-                  value={form.expiry_date}
-                  onChange={(e) => updateField('expiry_date', e.target.value)}
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="e.g. 4.99"
+                  value={form.estimated_price}
+                  onChange={(e) => updateField('estimated_price', e.target.value)}
                 />
               </div>
             </div>
 
-            <div className="field-row">
+            <div className="field-row-3">
               <div className="field">
-                <label htmlFor="item-min">Restock alert at (min stock)</label>
+                <label htmlFor="item-min">Min stock alert</label>
                 <input
                   id="item-min"
                   className="input tabular"
@@ -216,11 +329,11 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
                   value={form.min_quantity}
                   onChange={(e) => updateField('min_quantity', e.target.value)}
                 />
-                <span className="field-hint">Auto-adds to Shopping Plan when stock is at or below this level.</span>
+                <span className="field-hint">Auto-adds to Shopping Plan at or below this.</span>
               </div>
 
               <div className="field">
-                <label htmlFor="item-target">Target stock level</label>
+                <label htmlFor="item-target">Target stock</label>
                 <input
                   id="item-target"
                   className="input tabular"
@@ -230,7 +343,19 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
                   value={form.target_quantity}
                   onChange={(e) => updateField('target_quantity', e.target.value)}
                 />
-                <span className="field-hint">Used to calculate how many to buy when restocking.</span>
+                <span className="field-hint">Used to calculate how many to buy.</span>
+              </div>
+
+              <div className="field">
+                <label htmlFor="item-expiry">Expiration date</label>
+                <input
+                  id="item-expiry"
+                  className="input tabular"
+                  type="date"
+                  value={form.expiry_date}
+                  onChange={(e) => updateField('expiry_date', e.target.value)}
+                />
+                <span className="field-hint">Optional for perishables &amp; medicine.</span>
               </div>
             </div>
 

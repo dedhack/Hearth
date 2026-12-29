@@ -1,5 +1,6 @@
 import {
   CalendarClock,
+  ClipboardCheck,
   Home,
   LogOut,
   Package,
@@ -9,15 +10,32 @@ import {
 import { getInitials } from '../utils';
 
 const NAV_ITEMS = [
-  { id: 'inventory', label: 'Inventory', icon: Package },
-  { id: 'shopping', label: 'Shopping Plan', icon: ShoppingCart },
-  { id: 'expiring', label: 'Expiring & Log', icon: CalendarClock },
-  { id: 'settings', label: 'Settings', icon: Settings },
+  { id: 'inventory', label: 'Inventory', mobileLabel: 'Inventory', icon: Package },
+  { id: 'shopping', label: 'Shopping Plan', mobileLabel: 'Shopping', icon: ShoppingCart },
+  { id: 'chores', label: 'Chores & Tasks', mobileLabel: 'Chores', icon: ClipboardCheck },
+  { id: 'expiring', label: 'Expiring & Log', mobileLabel: 'Expiring', icon: CalendarClock },
+  { id: 'settings', label: 'Settings', mobileLabel: 'Settings', icon: Settings },
 ];
 
-export default function Sidebar({ activeTab, onSelectTab, user, summary, onLogout }) {
+export default function Sidebar({ activeTab, onSelectTab, user, summary, choresSummary, onLogout }) {
   const expiringCount = (summary?.expired || 0) + (summary?.expiring_soon || 0);
   const toBuyCount = summary?.to_buy_count || 0;
+  const overdueChores = summary?.overdue_chores ?? choresSummary?.overdue ?? 0;
+  const dueTodayChores = summary?.due_today_chores ?? choresSummary?.due_today ?? 0;
+  const choresDueCount = overdueChores + dueTodayChores;
+
+  function getBadgeInfo(itemId) {
+    if (itemId === 'shopping' && toBuyCount > 0) {
+      return { count: toBuyCount, tone: '' };
+    }
+    if (itemId === 'chores' && choresDueCount > 0) {
+      return { count: choresDueCount, tone: overdueChores > 0 ? 'danger' : 'warn' };
+    }
+    if (itemId === 'expiring' && expiringCount > 0) {
+      return { count: expiringCount, tone: (summary?.expired || 0) > 0 ? 'danger' : 'warn' };
+    }
+    return null;
+  }
 
   return (
     <>
@@ -61,19 +79,12 @@ export default function Sidebar({ activeTab, onSelectTab, user, summary, onLogou
           </div>
 
           <nav aria-label="Main navigation">
-            <div className="nav-section-label">Household Items</div>
+            <div className="nav-section-label">Household Hub</div>
             <div className="nav-list">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const isActive = activeTab === item.id;
-                let badge = null;
-                let badgeTone = '';
-                if (item.id === 'shopping' && toBuyCount > 0) {
-                  badge = toBuyCount;
-                } else if (item.id === 'expiring' && expiringCount > 0) {
-                  badge = expiringCount;
-                  badgeTone = (summary?.expired || 0) > 0 ? 'danger' : 'warn';
-                }
+                const badge = getBadgeInfo(item.id);
 
                 return (
                   <button
@@ -87,14 +98,16 @@ export default function Sidebar({ activeTab, onSelectTab, user, summary, onLogou
                       <Icon size={17} />
                       <span>{item.label}</span>
                     </span>
-                    {badge !== null && <span className={`nav-badge ${badgeTone}`}>{badge}</span>}
+                    {badge !== null && (
+                      <span className={`nav-badge ${badge.tone}`}>{badge.count}</span>
+                    )}
                   </button>
                 );
               })}
             </div>
 
             <div className="sidebar-modules-hint">
-              Modular home hub — ready for future modules like chores, maintenance schedules, and bills.
+              Self-hosted home hub — inventory, shopping plans, chores &amp; maintenance right on your NAS.
             </div>
           </nav>
         </div>
@@ -126,15 +139,24 @@ export default function Sidebar({ activeTab, onSelectTab, user, summary, onLogou
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
+          const badge = getBadgeInfo(item.id);
           return (
             <button
               key={item.id}
+              id={`mobile-nav-${item.id}`}
               type="button"
               className={`mobile-nav-btn ${isActive ? 'active' : ''}`}
               onClick={() => onSelectTab(item.id)}
             >
-              <Icon size={19} />
-              <span>{item.label.split(' ')[0]}</span>
+              <span className="mobile-nav-icon-wrap">
+                <Icon size={18} />
+                {badge !== null && (
+                  <span className={`mobile-nav-badge ${badge.tone}`}>
+                    {badge.count > 99 ? '99+' : badge.count}
+                  </span>
+                )}
+              </span>
+              <span className="mobile-nav-label">{item.mobileLabel}</span>
             </button>
           );
         })}

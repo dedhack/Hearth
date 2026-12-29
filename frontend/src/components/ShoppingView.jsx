@@ -2,15 +2,38 @@ import { useMemo, useState } from 'react';
 import {
   Check,
   CheckCircle2,
+  Copy,
   Plus,
+  Receipt,
   ShoppingBag,
   Store,
   Trash2,
+  Wallet,
 } from 'lucide-react';
-import { formatQty } from '../utils';
+import { formatCurrency, formatQty } from '../utils';
+
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
+  const ok = document.execCommand('copy');
+  textarea.remove();
+  if (!ok) {
+    throw new Error('Copy command failed');
+  }
+}
 
 export default function ShoppingView({
   shoppingData,
+  spendSummary,
   meta,
   selectedStoreId,
   onSelectStore,
@@ -19,12 +42,15 @@ export default function ShoppingView({
   onDeleteExtra,
   onPurchaseItem,
   onBatchPurchase,
+  onToast,
 }) {
   const [extraName, setExtraName] = useState('');
   const [extraQty, setExtraQty] = useState('1');
   const [extraUnit, setExtraUnit] = useState('pcs');
+  const [extraPrice, setExtraPrice] = useState('');
   const [extraStoreId, setExtraStoreId] = useState('');
   const [addingExtra, setAddingExtra] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   // Selected items in cart for batch checkout: key = `inv:<id>` or `ext:<id>`
   const [selectedKeys, setSelectedKeys] = useState(() => new Set());
@@ -36,8 +62,12 @@ export default function ShoppingView({
 
   const inventoryItems = shoppingData?.inventory_items || [];
   const extraItems = shoppingData?.extra_items || [];
+  const storeTotals = shoppingData?.store_totals || {};
+  const estimatedTotal = Number(shoppingData?.estimated_total || 0);
 
   const groupedByStore = useMemo(() => {
+    const inv = shoppingData?.inventory_items || [];
+    const ext = shoppingData?.extra_items || [];
     const groups = new Map();
     const ensureGroup = (label) => {
       if (!groups.has(label)) {
@@ -46,14 +76,14 @@ export default function ShoppingView({
       return groups.get(label);
     };
 
-    for (const item of inventoryItems) {
+    for (const item of inv) {
       ensureGroup(item.store_name || 'Any Store').inventory.push(item);
     }
-    for (const extra of extraItems) {
+    for (const extra of ext) {
       ensureGroup(extra.store_name || 'Any Store').extras.push(extra);
     }
     return Array.from(groups.values());
-  }, [inventoryItems, extraItems]);
+  }, [shoppingData]);
 
   function toggleSelection(key) {
     setSelectedKeys((prev) => {
@@ -64,19 +94,65 @@ export default function ShoppingView({
     });
   }
 
+  async function handleCopyList() {
+    if (groupedByStore.length === 0) {
+      onToast?.('Shopping list is empty');
+      return;
+    }
+
+    const lines = ['Hearth Shopping List'];
+    if (estimatedTotal > 0) {
+      lines.push(`Estimated Total: ${formatCurrency(estimatedTotal)}`);
+    }
+    lines.push('');
+
+    for (const group of groupedByStore) {
+      const groupTotal = Number(storeTotals[group.storeName] || 0);
+      const headerSuffix = groupTotal > 0 ? ` (${formatCurrency(groupTotal)})` : '';
+      lines.push(`${group.storeName}${headerSuffix}:`);
+
+      for (const item of group.inventory) {
+        const qty = buyQtyOverrides[item.id] ?? item.suggested_buy_qty ?? 1;
+        const brandPart = item.brand ? ` (${item.brand})` : '';
+        lines.push(`- [ ] ${item.name}${brandPart} — ${formatQty(qty)} ${item.unit}`);
+      }
+      for (const extra of group.extras) {
+        const mark = extra.checked ? 'x' : ' ';
+        lines.push(`- [${mark}] ${extra.name} — ${formatQty(extra.quantity)} ${extra.unit}`);
+      }
+      lines.push('');
+    }
+
+    const text = lines.join('\n').trim();
+    try {
+      await copyTextToClipboard(text);
+      setCopied(true);
+      onToast?.(`Copied shopping list (${totalCount} item${totalCount === 1 ? '' : 's'})`);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      onToast?.('Could not copy to clipboard');
+    }
+  }
+
   async function handleQuickAddExtra(e) {
     e.preventDefault();
     if (!extraName.trim()) return;
     setAddingExtra(true);
     try {
+      const parsedPrice =
+        extraPrice !== '' && !Number.isNaN(Number(extraPrice))
+          ? Math.max(0, Number(extraPrice))
+          : null;
       await onAddExtra({
         name: extraName.trim(),
         quantity: Math.max(0.1, Number(extraQty || 1)),
         unit: extraUnit.trim() || 'pcs',
+        estimated_price: parsedPrice,
         store_id: extraStoreId ? Number(extraStoreId) : selectedStoreId ? Number(selectedStoreId) : null,
       });
       setExtraName('');
       setExtraQty('1');
+      setExtraPrice('');
     } finally {
       setAddingExtra(false);
     }
@@ -128,6 +204,10 @@ export default function ShoppingView({
   }
 
   const totalCount = inventoryItems.length + extraItems.length;
+  const spendTotal30d = Number(spendSummary?.total_30d || 0);
+  const spendCount30d = Number(spendSummary?.purchase_count_30d || 0);
+  const spendByStore = spendSummary?.by_store || [];
+  const storeSubtotalEntries = Object.entries(storeTotals).filter(([, val]) => Number(val) > 0);
 
   return (
     <>
@@ -138,7 +218,71 @@ export default function ShoppingView({
             Automatically built from low-stock items, organized by store. Check items off as you shop to restock your inventory in one tap.
           </p>
         </div>
+        <div className="header-actions">
+          <button
+            id="copy-shopping-list-btn"
+            type="button"
+            className="btn btn-secondary"
+            onClick={handleCopyList}
+            disabled={totalCount === 0}
+          >
+            {copied ? <Check size={16} /> : <Copy size={16} />}
+            {copied ? 'Copied!' : 'Copy List'}
+          </button>
+        </div>
       </div>
+
+      <section className="shopping-budget-strip" aria-label="Shopping budget and 30-day spend">
+        <div className="budget-card">
+          <div className="budget-card-head">
+            <span className="metric-label">
+              <Wallet size={14} />
+              Estimated Trip Total
+            </span>
+            <span className="meta-tag tabular">
+              {totalCount} item{totalCount === 1 ? '' : 's'}
+            </span>
+          </div>
+          <div className="metric-value accent tabular">{formatCurrency(estimatedTotal)}</div>
+          {storeSubtotalEntries.length > 0 ? (
+            <div className="store-subtotal-pills">
+              {storeSubtotalEntries.map(([name, subtotal]) => (
+                <span key={name} className="store-cost-pill tabular">
+                  <span>{name}</span>
+                  <strong>{formatCurrency(subtotal)}</strong>
+                </span>
+              ))}
+            </div>
+          ) : (
+            <span className="metric-hint">Add estimated prices to items to see trip totals</span>
+          )}
+        </div>
+
+        <div className="budget-card">
+          <div className="budget-card-head">
+            <span className="metric-label">
+              <Receipt size={14} />
+              30-Day Spend
+            </span>
+            <span className="meta-tag tabular">
+              {spendCount30d} restock{spendCount30d === 1 ? '' : 's'}
+            </span>
+          </div>
+          <div className="metric-value tabular">{formatCurrency(spendTotal30d)}</div>
+          {spendByStore.length > 0 ? (
+            <div className="store-subtotal-pills">
+              {spendByStore.slice(0, 4).map((entry) => (
+                <span key={entry.store_name} className="store-cost-pill tabular">
+                  <span>{entry.store_name}</span>
+                  <strong>{formatCurrency(entry.total)}</strong>
+                </span>
+              ))}
+            </div>
+          ) : (
+            <span className="metric-hint">Recorded automatically when you restock items</span>
+          )}
+        </div>
+      </section>
 
       <div className="pill-strip" role="group" aria-label="Filter shopping list by store">
         <button
@@ -148,30 +292,34 @@ export default function ShoppingView({
         >
           All Stores
         </button>
-        {meta.stores.map((st) => (
-          <button
-            key={st.id}
-            type="button"
-            className={`filter-pill ${String(selectedStoreId) === String(st.id) ? 'active' : ''}`}
-            onClick={() => onSelectStore(String(selectedStoreId) === String(st.id) ? '' : String(st.id))}
-          >
-            <Store size={13} />
-            {st.name}
-          </button>
-        ))}
+        {meta.stores.map((st) => {
+          const stTotal = Number(storeTotals[st.name] || 0);
+          return (
+            <button
+              key={st.id}
+              type="button"
+              className={`filter-pill ${String(selectedStoreId) === String(st.id) ? 'active' : ''}`}
+              onClick={() => onSelectStore(String(selectedStoreId) === String(st.id) ? '' : String(st.id))}
+            >
+              <Store size={13} />
+              <span>{st.name}</span>
+              {stTotal > 0 && <span className="pill-cost tabular">{formatCurrency(stTotal)}</span>}
+            </button>
+          );
+        })}
       </div>
 
       <form className="quick-add-bar" onSubmit={handleQuickAddExtra}>
         <input
           id="extra-name-input"
-          className="input"
+          className="input qa-name"
           type="text"
           placeholder="Add one-off item (e.g. Birthday candles, Strawberries)..."
           value={extraName}
           onChange={(e) => setExtraName(e.target.value)}
         />
         <input
-          className="input tabular"
+          className="input tabular qa-qty"
           type="number"
           step="any"
           min="0.1"
@@ -180,15 +328,26 @@ export default function ShoppingView({
           aria-label="Quantity"
         />
         <input
-          className="input"
+          className="input qa-unit"
           type="text"
           value={extraUnit}
           onChange={(e) => setExtraUnit(e.target.value)}
           placeholder="pcs"
           aria-label="Unit"
         />
+        <input
+          id="extra-price-input"
+          className="input tabular qa-price"
+          type="number"
+          step="0.01"
+          min="0"
+          value={extraPrice}
+          onChange={(e) => setExtraPrice(e.target.value)}
+          placeholder="Est. $"
+          aria-label="Estimated price"
+        />
         <select
-          className="select"
+          className="select qa-store"
           value={extraStoreId || selectedStoreId || ''}
           onChange={(e) => setExtraStoreId(e.target.value)}
           aria-label="Store"
@@ -198,7 +357,7 @@ export default function ShoppingView({
             <option key={s.id} value={s.id}>{s.name}</option>
           ))}
         </select>
-        <button id="add-extra-btn" type="submit" className="btn btn-primary" disabled={addingExtra}>
+        <button id="add-extra-btn" type="submit" className="btn btn-primary qa-submit" disabled={addingExtra}>
           <Plus size={16} />
           Add
         </button>
@@ -218,154 +377,179 @@ export default function ShoppingView({
         </section>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          {groupedByStore.map((group) => (
-            <section key={group.storeName} className="store-group">
-              <div className="store-group-header">
-                <div className="store-group-title">
-                  <Store size={16} color="var(--accent)" />
-                  <span>{group.storeName}</span>
-                  <span className="nav-badge">{group.inventory.length + group.extras.length}</span>
+          {groupedByStore.map((group) => {
+            const groupSubtotal = Number(storeTotals[group.storeName] || 0);
+            return (
+              <section key={group.storeName} className="store-group">
+                <div className="store-group-header">
+                  <div className="store-group-title">
+                    <Store size={16} color="var(--accent)" />
+                    <span>{group.storeName}</span>
+                    <span className="nav-badge">{group.inventory.length + group.extras.length}</span>
+                  </div>
+                  {groupSubtotal > 0 && (
+                    <span className="store-subtotal-badge tabular">
+                      Est. {formatCurrency(groupSubtotal)}
+                    </span>
+                  )}
                 </div>
-              </div>
 
-              <div className="surface-card">
-                {group.inventory.map((item) => {
-                  const key = `inv:${item.id}`;
-                  const isSelected = selectedKeys.has(key);
-                  const plannedQty = buyQtyOverrides[item.id] ?? item.suggested_buy_qty ?? 1;
+                <div className="surface-card">
+                  {group.inventory.map((item) => {
+                    const key = `inv:${item.id}`;
+                    const isSelected = selectedKeys.has(key);
+                    const plannedQty = buyQtyOverrides[item.id] ?? item.suggested_buy_qty ?? 1;
+                    const lineCost =
+                      item.estimated_price != null
+                        ? Number(plannedQty || 0) * Number(item.estimated_price)
+                        : item.estimated_line_cost;
 
-                  return (
-                    <div key={key} className="shopping-row">
-                      <div className="shopping-row-left">
-                        <button
-                          type="button"
-                          className={`check-toggle ${isSelected ? 'checked' : ''}`}
-                          onClick={() => toggleSelection(key)}
-                          aria-label={`Select ${item.name} for checkout`}
-                        >
-                          {isSelected && <Check size={14} strokeWidth={3} />}
-                        </button>
-                        <div className="item-primary">
-                          <div className="item-title-line">
-                            <span className="cat-dot" style={{ background: item.category_color || '#2D6A54' }} />
-                            <span className="item-name">{item.name}</span>
-                            {item.brand && <span className="item-brand">{item.brand}</span>}
-                            <span className={`status-pill ${item.stock_status}`}>
-                              On hand: {formatQty(item.quantity)} {item.unit}
-                            </span>
-                          </div>
-                          <div className="item-meta-line">
-                            <span>
-                              Auto-restock target: {formatQty(item.target_quantity)} {item.unit}
-                            </span>
-                            {item.location_name && <span>· {item.location_name}</span>}
-                            {item.notes && <span>· {item.notes}</span>}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="shopping-row-controls shopping-row-controls--inventory">
-                        <label className="buy-qty-control">
-                          <span className="buy-qty-label">Buy</span>
-                          <input
-                            className="input qty-inline-input"
-                            type="number"
-                            step="any"
-                            min="0.1"
-                            value={plannedQty}
-                            onChange={(e) =>
-                              setBuyQtyOverrides((prev) => ({ ...prev, [item.id]: e.target.value }))
-                            }
-                            aria-label={`Buy quantity for ${item.name}`}
-                          />
-                          <span className="buy-qty-unit">{item.unit}</span>
-                        </label>
-
-                        <input
-                          className="input tabular expiry-inline-input"
-                          type="date"
-                          value={expiryOverrides[item.id] || ''}
-                          onChange={(e) =>
-                            setExpiryOverrides((prev) => ({ ...prev, [item.id]: e.target.value }))
-                          }
-                          title="Optional new expiration date"
-                          aria-label={`New expiry date for ${item.name}`}
-                        />
-
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm restock-btn"
-                          onClick={() => handleSingleRestock(item)}
-                        >
-                          <ShoppingBag size={14} />
-                          Restock
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-
-                {group.extras.map((extra) => {
-                  const key = `ext:${extra.id}`;
-                  const isSelected = selectedKeys.has(key);
-
-                  return (
-                    <div key={key} className={`shopping-row ${extra.checked ? 'checked' : ''}`}>
-                      <div className="shopping-row-left">
-                        <button
-                          type="button"
-                          className={`check-toggle ${isSelected || extra.checked ? 'checked' : ''}`}
-                          onClick={() => toggleSelection(key)}
-                          aria-label={`Select ${extra.name}`}
-                        >
-                          {(isSelected || extra.checked) && <Check size={14} strokeWidth={3} />}
-                        </button>
-                        <div className="item-primary">
-                          <div className="item-title-line">
-                            <span
-                              className="item-name"
-                              style={extra.checked ? { textDecoration: 'line-through' } : undefined}
-                            >
-                              {extra.name}
-                            </span>
-                            <span className="meta-tag">One-off</span>
-                            <span className="meta-tag tabular">
-                              {formatQty(extra.quantity)} {extra.unit}
-                            </span>
-                          </div>
-                          {extra.added_by_name && (
-                            <div className="item-meta-line">
-                              <span>Added by {extra.added_by_name}</span>
-                              {extra.notes && <span>· {extra.notes}</span>}
+                    return (
+                      <div key={key} className="shopping-row">
+                        <div className="shopping-row-left">
+                          <button
+                            type="button"
+                            className={`check-toggle ${isSelected ? 'checked' : ''}`}
+                            onClick={() => toggleSelection(key)}
+                            aria-label={`Select ${item.name} for checkout`}
+                          >
+                            {isSelected && <Check size={14} strokeWidth={3} />}
+                          </button>
+                          <div className="item-primary">
+                            <div className="item-title-line">
+                              <span className="cat-dot" style={{ background: item.category_color || '#2D6A54' }} />
+                              <span className="item-name">{item.name}</span>
+                              {item.brand && <span className="item-brand">{item.brand}</span>}
+                              <span className={`status-pill ${item.stock_status}`}>
+                                On hand: {formatQty(item.quantity)} {item.unit}
+                              </span>
+                              {lineCost != null && Number(lineCost) > 0 && (
+                                <span className="price-pill tabular">
+                                  ~{formatCurrency(lineCost)}
+                                </span>
+                              )}
                             </div>
-                          )}
+                            <div className="item-meta-line">
+                              <span>
+                                Auto-restock target: {formatQty(item.target_quantity)} {item.unit}
+                              </span>
+                              {item.estimated_price != null && (
+                                <span className="tabular">· {formatCurrency(item.estimated_price)}/{item.unit}</span>
+                              )}
+                              {item.location_name && <span>· {item.location_name}</span>}
+                              {item.notes && <span>· {item.notes}</span>}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="shopping-row-controls shopping-row-controls--inventory">
+                          <label className="buy-qty-control">
+                            <span className="buy-qty-label">Buy</span>
+                            <input
+                              className="input qty-inline-input"
+                              type="number"
+                              step="any"
+                              min="0.1"
+                              value={plannedQty}
+                              onChange={(e) =>
+                                setBuyQtyOverrides((prev) => ({ ...prev, [item.id]: e.target.value }))
+                              }
+                              aria-label={`Buy quantity for ${item.name}`}
+                            />
+                            <span className="buy-qty-unit">{item.unit}</span>
+                          </label>
+
+                          <input
+                            className="input tabular expiry-inline-input"
+                            type="date"
+                            value={expiryOverrides[item.id] || ''}
+                            onChange={(e) =>
+                              setExpiryOverrides((prev) => ({ ...prev, [item.id]: e.target.value }))
+                            }
+                            title="Optional new expiration date"
+                            aria-label={`New expiry date for ${item.name}`}
+                          />
+
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm restock-btn"
+                            onClick={() => handleSingleRestock(item)}
+                          >
+                            <ShoppingBag size={14} />
+                            Restock
+                          </button>
                         </div>
                       </div>
+                    );
+                  })}
 
-                      <div className="shopping-row-controls shopping-row-controls--extra">
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => onToggleExtra(extra.id)}
-                        >
-                          {extra.checked ? 'Undo' : 'Done'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger-ghost btn-icon"
-                          onClick={() => onDeleteExtra(extra.id)}
-                          title="Remove from list"
-                          aria-label={`Remove ${extra.name}`}
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                  {group.extras.map((extra) => {
+                    const key = `ext:${extra.id}`;
+                    const isSelected = selectedKeys.has(key);
+
+                    return (
+                      <div key={key} className={`shopping-row ${extra.checked ? 'checked' : ''}`}>
+                        <div className="shopping-row-left">
+                          <button
+                            type="button"
+                            className={`check-toggle ${isSelected || extra.checked ? 'checked' : ''}`}
+                            onClick={() => toggleSelection(key)}
+                            aria-label={`Select ${extra.name}`}
+                          >
+                            {(isSelected || extra.checked) && <Check size={14} strokeWidth={3} />}
+                          </button>
+                          <div className="item-primary">
+                            <div className="item-title-line">
+                              <span
+                                className="item-name"
+                                style={extra.checked ? { textDecoration: 'line-through' } : undefined}
+                              >
+                                {extra.name}
+                              </span>
+                              <span className="meta-tag">One-off</span>
+                              <span className="meta-tag tabular">
+                                {formatQty(extra.quantity)} {extra.unit}
+                              </span>
+                              {extra.estimated_line_cost != null && Number(extra.estimated_line_cost) > 0 && (
+                                <span className="price-pill tabular">
+                                  ~{formatCurrency(extra.estimated_line_cost)}
+                                </span>
+                              )}
+                            </div>
+                            {extra.added_by_name && (
+                              <div className="item-meta-line">
+                                <span>Added by {extra.added_by_name}</span>
+                                {extra.notes && <span>· {extra.notes}</span>}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="shopping-row-controls shopping-row-controls--extra">
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => onToggleExtra(extra.id)}
+                          >
+                            {extra.checked ? 'Undo' : 'Done'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger-ghost btn-icon"
+                            onClick={() => onDeleteExtra(extra.id)}
+                            title="Remove from list"
+                            aria-label={`Remove ${extra.name}`}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
         </div>
       )}
 
