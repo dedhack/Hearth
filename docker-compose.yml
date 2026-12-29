@@ -1,0 +1,21 @@
+services:
+  hearth:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: hearth-home:latest
+    container_name: hearth
+    restart: unless-stopped
+    ports:
+      - "${HEARTH_PORT:-8080}:8080"
+    environment:
+      - TZ=${TZ:-UTC}
+      - HEARTH_DATA_DIR=/data
+      # Optional: set a fixed signing secret, or leave blank to auto-generate one inside /data/hearth.db
+      - HEARTH_SECRET_KEY=${HEARTH_SECRET_KEY:-}
+      # Highlight items expiring within this many days
+      - HEARTH_EXPIRING_SOON_DAYS=${HEARTH_EXPIRING_SOON_DAYS:-14}
+    volumes:
+      # On UGREEN NAS (UGOS Pro), you can keep ./data or set an absolute shared folder path such as:
+      # - /volume1/docker/hearth/data:/data
+      - ./data:/data

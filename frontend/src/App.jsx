@@ -1,0 +1,297 @@
+import { useCallback, useEffect, useState } from 'react';
+import { api, setStoredToken } from './api';
+import AuthScreen from './components/AuthScreen';
+import ExpiringView from './components/ExpiringView';
+import InventoryView from './components/InventoryView';
+import ItemModal from './components/ItemModal';
+import SettingsView from './components/SettingsView';
+import ShoppingView from './components/ShoppingView';
+import Sidebar from './components/Sidebar';
+
+export default function App() {
+  const [booting, setBooting] = useState(true);
+  const [initialized, setInitialized] = useState(false);
+  const [user, setUser] = useState(null);
+
+  const [activeTab, setActiveTab] = useState('inventory');
+  const [meta, setMeta] = useState({ categories: [], locations: [], stores: [] });
+  const [summary, setSummary] = useState(null);
+  const [items, setItems] = useState([]);
+  const [allItemsForExpiry, setAllItemsForExpiry] = useState([]);
+  const [shoppingData, setShoppingData] = useState({ inventory_items: [], extra_items: [], total_needed: 0 });
+  const [activity, setActivity] = useState([]);
+  const [members, setMembers] = useState([]);
+
+  const [filters, setFilters] = useState({
+    search: '',
+    category_id: '',
+    location_id: '',
+    store_id: '',
+    status_filter: '',
+    sort: 'name',
+  });
+  const [shoppingStoreId, setShoppingStoreId] = useState('');
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState(null);
+  const [toast, setToast] = useState('');
+
+  const showToast = useCallback((msg) => {
+    setToast(msg);
+    setTimeout(() => {
+      setToast((current) => (current === msg ? '' : current));
+    }, 2800);
+  }, []);
+
+  // Boot: check setup status and restore session
+  useEffect(() => {
+    let active = true;
+    async function boot() {
+      try {
+        const st = await api.authStatus();
+        if (!active) return;
+        setInitialized(st.initialized);
+        if (st.initialized) {
+          try {
+            const me = await api.me();
+            if (active) setUser(me);
+          } catch {
+            // not signed in yet
+          }
+        }
+      } finally {
+        if (active) setBooting(false);
+      }
+    }
+    boot();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const refreshCore = useCallback(async () => {
+    if (!user) return;
+    const [metaRes, summaryRes, allItemsRes, shoppingRes, activityRes, membersRes] = await Promise.all([
+      api.meta(),
+      api.summary(),
+      api.listItems({ sort: 'expiry' }),
+      api.shoppingList(shoppingStoreId || undefined),
+      api.activity(50),
+      api.listMembers(),
+    ]);
+    setMeta(metaRes);
+    setSummary(summaryRes);
+    setAllItemsForExpiry(allItemsRes);
+    setShoppingData(shoppingRes);
+    setActivity(activityRes);
+    setMembers(membersRes);
+  }, [user, shoppingStoreId]);
+
+  const refreshFilteredItems = useCallback(async () => {
+    if (!user) return;
+    const list = await api.listItems(filters);
+    setItems(list);
+  }, [user, filters]);
+
+  const refreshAll = useCallback(async () => {
+    await Promise.all([refreshCore(), refreshFilteredItems()]);
+  }, [refreshCore, refreshFilteredItems]);
+
+  useEffect(() => {
+    if (user) {
+      refreshCore().catch(() => {});
+    }
+  }, [user, refreshCore]);
+
+  useEffect(() => {
+    if (user) {
+      refreshFilteredItems().catch(() => {});
+    }
+  }, [user, refreshFilteredItems]);
+
+  function handleFilterChange(patch) {
+    setFilters((prev) => ({ ...prev, ...patch }));
+  }
+
+  async function handleLogout() {
+    try {
+      await api.logout();
+    } catch {
+      // ignore
+    }
+    setStoredToken(null);
+    setUser(null);
+  }
+
+  async function handleSaveItem(payload, itemId) {
+    if (itemId) {
+      await api.updateItem(itemId, payload);
+      showToast(`Updated ${payload.name}`);
+    } else {
+      await api.createItem(payload);
+      showToast(`Added ${payload.name}`);
+    }
+    setModalOpen(false);
+    setEditingItem(null);
+    await refreshAll();
+  }
+
+  async function handleDeleteItem(item) {
+    await api.deleteItem(item.id);
+    setModalOpen(false);
+    setEditingItem(null);
+    showToast(`Deleted ${item.name}`);
+    await refreshAll();
+  }
+
+  async function handleAdjustStock(item, delta) {
+    await api.adjustItem(item.id, delta);
+    await refreshAll();
+  }
+
+  async function handleToggleShoppingPin(item) {
+    const nextPin = !item.force_shopping;
+    await api.updateItem(item.id, { force_shopping: nextPin });
+    showToast(nextPin ? `Pinned ${item.name} to Shopping Plan` : `Unpinned ${item.name}`);
+    await refreshAll();
+  }
+
+  async function handleAddExtra(payload) {
+    await api.addShoppingExtra(payload);
+    showToast(`Added ${payload.name} to Shopping Plan`);
+    await refreshAll();
+  }
+
+  async function handleToggleExtra(id) {
+    await api.toggleShoppingExtra(id);
+    await refreshAll();
+  }
+
+  async function handleDeleteExtra(id) {
+    await api.deleteShoppingExtra(id);
+    await refreshAll();
+  }
+
+  async function handlePurchaseItem(itemId, payload) {
+    const updated = await api.purchaseItem(itemId, payload);
+    showToast(`Restocked ${updated.name} (${updated.quantity} ${updated.unit})`);
+    await refreshAll();
+  }
+
+  async function handleBatchPurchase(entries) {
+    const res = await api.batchPurchase(entries);
+    const total = res.restocked_count + res.completed_extras_count;
+    showToast(`Completed ${total} shopping item${total === 1 ? '' : 's'}`);
+    await refreshAll();
+  }
+
+  if (booting) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: 'var(--ink-secondary)' }}>
+        Loading Hearth...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <AuthScreen
+        initialized={initialized}
+        onAuthenticated={(authenticatedUser) => {
+          setInitialized(true);
+          setUser(authenticatedUser);
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      <Sidebar
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        user={user}
+        summary={summary}
+        onLogout={handleLogout}
+      />
+
+      <main className="main-content">
+        {activeTab === 'inventory' && (
+          <InventoryView
+            items={items}
+            meta={meta}
+            summary={summary}
+            filters={filters}
+            onFilterChange={handleFilterChange}
+            onAddClick={() => {
+              setEditingItem(null);
+              setModalOpen(true);
+            }}
+            onEditClick={(item) => {
+              setEditingItem(item);
+              setModalOpen(true);
+            }}
+            onAdjustStock={handleAdjustStock}
+            onToggleShoppingPin={handleToggleShoppingPin}
+            onOpenShopping={() => setActiveTab('shopping')}
+          />
+        )}
+
+        {activeTab === 'shopping' && (
+          <ShoppingView
+            shoppingData={shoppingData}
+            meta={meta}
+            selectedStoreId={shoppingStoreId}
+            onSelectStore={setShoppingStoreId}
+            onAddExtra={handleAddExtra}
+            onToggleExtra={handleToggleExtra}
+            onDeleteExtra={handleDeleteExtra}
+            onPurchaseItem={handlePurchaseItem}
+            onBatchPurchase={handleBatchPurchase}
+          />
+        )}
+
+        {activeTab === 'expiring' && (
+          <ExpiringView
+            items={allItemsForExpiry}
+            activity={activity}
+            onEditItem={(item) => {
+              setEditingItem(item);
+              setModalOpen(true);
+            }}
+          />
+        )}
+
+        {activeTab === 'settings' && (
+          <SettingsView
+            user={user}
+            members={members}
+            meta={meta}
+            onRefreshAll={refreshAll}
+            onUserUpdated={setUser}
+            onToast={showToast}
+          />
+        )}
+      </main>
+
+      {modalOpen && (
+        <ItemModal
+          item={editingItem}
+          meta={meta}
+          onClose={() => {
+            setModalOpen(false);
+            setEditingItem(null);
+          }}
+          onSave={handleSaveItem}
+          onDelete={handleDeleteItem}
+        />
+      )}
+
+      {toast && (
+        <div className="toast" role="status" aria-live="polite">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
