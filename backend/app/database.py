@@ -95,6 +95,8 @@ CREATE TABLE IF NOT EXISTS items (
     force_shopping INTEGER NOT NULL DEFAULT 0,
     estimated_price REAL,
     barcode TEXT NOT NULL DEFAULT '',
+    package_size TEXT NOT NULL DEFAULT '',
+    image_url TEXT NOT NULL DEFAULT '',
     updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -150,6 +152,19 @@ CREATE TABLE IF NOT EXISTS chores (
 
 CREATE INDEX IF NOT EXISTS idx_chores_due_date ON chores(due_date);
 CREATE INDEX IF NOT EXISTS idx_chores_assigned_to ON chores(assigned_to);
+
+CREATE TABLE IF NOT EXISTS barcode_catalog (
+    barcode TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    brand TEXT NOT NULL DEFAULT '',
+    unit TEXT NOT NULL DEFAULT 'pcs',
+    package_size TEXT NOT NULL DEFAULT '',
+    suggested_category TEXT NOT NULL DEFAULT '',
+    image_url TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'manual',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS activity_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -208,8 +223,26 @@ def run_migrations(conn: sqlite3.Connection) -> None:
     """Idempotent schema migrations for existing SQLite databases."""
     _ensure_column(conn, "items", "estimated_price", "REAL")
     _ensure_column(conn, "items", "barcode", "TEXT NOT NULL DEFAULT ''")
+    _ensure_column(conn, "items", "package_size", "TEXT NOT NULL DEFAULT ''")
+    _ensure_column(conn, "items", "image_url", "TEXT NOT NULL DEFAULT ''")
     _ensure_column(conn, "shopping_extras", "estimated_price", "REAL")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_items_barcode ON items(barcode)")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS barcode_catalog (
+            barcode TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            brand TEXT NOT NULL DEFAULT '',
+            unit TEXT NOT NULL DEFAULT 'pcs',
+            package_size TEXT NOT NULL DEFAULT '',
+            suggested_category TEXT NOT NULL DEFAULT '',
+            image_url TEXT NOT NULL DEFAULT '',
+            source TEXT NOT NULL DEFAULT 'manual',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
 
 
 def init_db() -> None:

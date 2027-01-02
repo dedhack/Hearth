@@ -91,6 +91,8 @@ class ItemCreate(BaseModel):
     force_shopping: bool = False
     estimated_price: float | None = Field(default=None, ge=0)
     barcode: str = Field(default="", max_length=64)
+    package_size: str = Field(default="", max_length=64)
+    image_url: str = Field(default="", max_length=500)
 
     @field_validator("expiry_date", "estimated_price", mode="before")
     @classmethod
@@ -115,6 +117,8 @@ class ItemUpdate(BaseModel):
     estimated_price: float | None = Field(default=None, ge=0)
     clear_estimated_price: bool = False
     barcode: str | None = Field(default=None, max_length=64)
+    package_size: str | None = Field(default=None, max_length=64)
+    image_url: str | None = Field(default=None, max_length=500)
 
     @field_validator("expiry_date", "estimated_price", mode="before")
     @classmethod

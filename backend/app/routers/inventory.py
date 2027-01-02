@@ -86,39 +86,154 @@ def _fmt_qty(val: float) -> str:
 
 def _infer_unit_from_off(product: dict[str, Any]) -> str:
     raw = f"{product.get('packaging') or ''} {product.get('quantity') or ''}".lower()
-    for unit in ("bottle", "carton", "can", "box", "bag", "pack", "jar", "tub", "tube", "tin", "roll"):
+    for unit in ("bottle", "carton", "can", "box", "bag", "pack", "jar", "tub", "tube", "tin", "roll", "pouch"):
         if unit in raw:
             return unit
     return "pcs"
 
 
+def _infer_category_name(source: str, product: dict[str, Any]) -> str:
+    tags = " ".join(
+        [
+            str(product.get("categories") or ""),
+            " ".join(product.get("categories_tags") or []) if isinstance(product.get("categories_tags"), list) else "",
+            str(product.get("product_name") or ""),
+        ]
+    ).lower()
+
+    if any(k in tags for k in ("baby", "infant", "diaper", "nappy", "formula", "wipes", "toddler")):
+        return "Baby Items"
+    if any(k in tags for k in ("medicine", "ibuprofen", "paracetamol", "vitamin", "pharmacy", "bandage", "first aid")):
+        return "Medicine & First Aid"
+    if any(k in tags for k in ("detergent", "dishwash", "bleach", "cleaner", "laundry", "softener", "disinfect")):
+        return "Cleaning & Laundry"
+    if any(k in tags for k in ("pet", "dog food", "cat food", "litter")):
+        return "Pet Supplies"
+    if source == "openbeautyfacts" or any(
+        k in tags for k in ("shampoo", "soap", "toothpaste", "lotion", "body wash", "deodorant", "cleanser", "toilet paper", "tissue")
+    ):
+        return "Toiletries"
+    if source == "openproductsfacts":
+        return "Household Staples"
+    return "Groceries"
+
+
+OPEN_FACTS_PROVIDERS = [
+    ("openfoodfacts", "https://world.openfoodfacts.org/api/v2/product/{code}.json"),
+    ("openbeautyfacts", "https://world.openbeautyfacts.org/api/v2/product/{code}.json"),
+    ("openproductsfacts", "https://world.openproductsfacts.org/api/v2/product/{code}.json"),
+]
+
+
 def _lookup_openfoodfacts(code: str) -> dict[str, str] | None:
+    """Query Open Food Facts, Open Beauty Facts, and Open Products Facts for product metadata."""
     encoded = urllib.parse.quote(code, safe="")
-    url = f"https://world.openfoodfacts.org/api/v2/product/{encoded}.json"
-    req = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": "HearthHousehold/1.0 (+https://github.com/hearth)",
-            "Accept": "application/json",
-        },
+    for source_name, url_template in OPEN_FACTS_PROVIDERS:
+        url = url_template.format(code=encoded)
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "HearthHousehold/1.0 (+https://github.com/dedhack/Hearth)",
+                "Accept": "application/json",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=3.5) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            continue
+
+        if data.get("status") != 1 or not isinstance(data.get("product"), dict):
+            continue
+
+        product = data["product"]
+        name = str(
+            product.get("product_name")
+            or product.get("product_name_en")
+            or product.get("generic_name")
+            or ""
+        ).strip()
+        if not name:
+            continue
+
+        brands_raw = str(product.get("brands") or "").strip()
+        brand = brands_raw.split(",")[0].strip() if brands_raw else ""
+        unit = _infer_unit_from_off(product)
+        package_size = str(product.get("quantity") or "").strip()[:64]
+        image_url = str(
+            product.get("image_front_small_url")
+            or product.get("image_small_url")
+            or product.get("image_url")
+            or ""
+        ).strip()[:500]
+        suggested_category = _infer_category_name(source_name, product)
+        return {
+            "barcode": code,
+            "name": name[:120],
+            "brand": brand[:80],
+            "unit": unit,
+            "package_size": package_size,
+            "suggested_category": suggested_category,
+            "image_url": image_url,
+            "source": source_name,
+        }
+    return None
+
+
+def _upsert_barcode_catalog(
+    conn: sqlite3.Connection,
+    *,
+    barcode: str,
+    name: str,
+    brand: str = "",
+    unit: str = "pcs",
+    package_size: str = "",
+    suggested_category: str = "",
+    image_url: str = "",
+    source: str = "manual",
+) -> None:
+    cleaned = barcode.strip()
+    if not cleaned or not name.strip():
+        return
+    now = database.utc_now_iso()
+    conn.execute(
+        """
+        INSERT INTO barcode_catalog (
+            barcode, name, brand, unit, package_size, suggested_category, image_url, source, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(barcode) DO UPDATE SET
+            name = excluded.name,
+            brand = CASE WHEN excluded.brand != '' THEN excluded.brand ELSE barcode_catalog.brand END,
+            unit = CASE WHEN excluded.unit != '' THEN excluded.unit ELSE barcode_catalog.unit END,
+            package_size = CASE WHEN excluded.package_size != '' THEN excluded.package_size ELSE barcode_catalog.package_size END,
+            suggested_category = CASE WHEN excluded.suggested_category != '' THEN excluded.suggested_category ELSE barcode_catalog.suggested_category END,
+            image_url = CASE WHEN excluded.image_url != '' THEN excluded.image_url ELSE barcode_catalog.image_url END,
+            source = excluded.source,
+            updated_at = excluded.updated_at
+        """,
+        (
+            cleaned,
+            name.strip()[:120],
+            brand.strip()[:80],
+            (unit.strip() or "pcs")[:24],
+            package_size.strip()[:64],
+            suggested_category.strip()[:50],
+            image_url.strip()[:500],
+            source,
+            now,
+            now,
+        ),
     )
-    with urllib.request.urlopen(req, timeout=3) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    if data.get("status") != 1 or not isinstance(data.get("product"), dict):
+
+
+def _match_category_id(conn: sqlite3.Connection, category_name: str) -> int | None:
+    if not category_name:
         return None
-    product = data["product"]
-    name = str(
-        product.get("product_name")
-        or product.get("product_name_en")
-        or product.get("generic_name")
-        or ""
-    ).strip()
-    if not name:
-        return None
-    brands_raw = str(product.get("brands") or "").strip()
-    brand = brands_raw.split(",")[0].strip() if brands_raw else ""
-    unit = _infer_unit_from_off(product)
-    return {"name": name, "brand": brand, "unit": unit}
+    row = conn.execute(
+        "SELECT id FROM categories WHERE LOWER(name) = LOWER(?) LIMIT 1",
+        (category_name.strip(),),
+    ).fetchone()
+    return int(row["id"]) if row is not None else None
 
 
 @router.get("/barcode/{code}")
@@ -135,17 +250,55 @@ def lookup_barcode(
             ITEM_SELECT_SQL + " WHERE i.barcode = ? AND i.barcode != '' LIMIT 1",
             (cleaned,),
         ).fetchone()
-    if row is not None:
-        return {"found": True, "source": "local", "item": enrich_item(row)}
+        if row is not None:
+            return {"found": True, "source": "local", "item": enrich_item(row)}
+
+        cat_row = conn.execute(
+            "SELECT * FROM barcode_catalog WHERE barcode = ? LIMIT 1",
+            (cleaned,),
+        ).fetchone()
+        if cat_row is not None:
+            suggestion = dict(cat_row)
+            suggestion["suggested_category_id"] = _match_category_id(conn, suggestion.get("suggested_category", ""))
+            return {"found": True, "source": "catalog", "suggestion": suggestion}
 
     try:
-        suggestion = _lookup_openfoodfacts(cleaned)
-        if suggestion is not None:
-            return {"found": True, "source": "openfoodfacts", "suggestion": suggestion}
+        external = _lookup_openfoodfacts(cleaned)
+        if external is not None:
+            source_name = external.get("source") or "openfoodfacts"
+            with database.get_conn() as conn:
+                _upsert_barcode_catalog(
+                    conn,
+                    barcode=cleaned,
+                    name=external["name"],
+                    brand=external.get("brand", ""),
+                    unit=external.get("unit", "pcs"),
+                    package_size=external.get("package_size", ""),
+                    suggested_category=external.get("suggested_category", ""),
+                    image_url=external.get("image_url", ""),
+                    source=source_name,
+                )
+                external["suggested_category_id"] = _match_category_id(
+                    conn, external.get("suggested_category", "")
+                )
+            return {"found": True, "source": source_name, "suggestion": external}
     except Exception:
         pass
 
     return {"found": False, "source": "none", "suggestion": None}
+
+
+@router.get("/barcode-catalog")
+def list_barcode_catalog(
+    limit: int = Query(default=100, ge=1, le=500),
+    _: dict[str, Any] = Depends(auth.get_current_user),
+) -> list[dict[str, Any]]:
+    with database.get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM barcode_catalog ORDER BY updated_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return [dict(r) for r in rows]
 
 
 @router.get("/summary")
@@ -240,6 +393,8 @@ def create_item(
     exp_str = payload.expiry_date.isoformat() if payload.expiry_date else None
     est_price = round(float(payload.estimated_price), 2) if payload.estimated_price is not None else None
     barcode = payload.barcode.strip()
+    package_size = payload.package_size.strip()
+    image_url = payload.image_url.strip()
     with database.get_conn() as conn:
         cur = conn.execute(
             """
@@ -247,8 +402,8 @@ def create_item(
                 name, brand, category_id, location_id, store_id,
                 quantity, unit, min_quantity, target_quantity,
                 expiry_date, notes, force_shopping, estimated_price, barcode,
-                updated_by, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                package_size, image_url, updated_by, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 payload.name.strip(),
@@ -265,12 +420,27 @@ def create_item(
                 1 if payload.force_shopping else 0,
                 est_price,
                 barcode,
+                package_size,
+                image_url,
                 user["id"],
                 now,
                 now,
             ),
         )
         item_id = int(cur.lastrowid)
+        row = conn.execute(ITEM_SELECT_SQL + " WHERE i.id = ?", (item_id,)).fetchone()
+        if barcode:
+            _upsert_barcode_catalog(
+                conn,
+                barcode=barcode,
+                name=row["name"],
+                brand=row["brand"],
+                unit=row["unit"],
+                package_size=row["package_size"],
+                suggested_category=row["category_name"] or "",
+                image_url=row["image_url"],
+                source="manual",
+            )
         database.log_activity(
             conn,
             user_id=user["id"],
@@ -280,7 +450,6 @@ def create_item(
             item_name=payload.name.strip(),
             details=f"Initial stock: {_fmt_qty(payload.quantity)} {payload.unit.strip() or 'pcs'}",
         )
-        row = conn.execute(ITEM_SELECT_SQL + " WHERE i.id = ?", (item_id,)).fetchone()
     return enrich_item(row)
 
 
@@ -312,12 +481,14 @@ def update_item(
             "target_quantity",
             "notes",
             "barcode",
+            "package_size",
+            "image_url",
         ):
             if field in data:
                 val = data[field]
                 if isinstance(val, str):
                     val = val.strip()
-                elif field == "barcode" and val is None:
+                elif field in ("barcode", "package_size", "image_url") and val is None:
                     val = ""
                 updates[field] = val
 
@@ -367,6 +538,18 @@ def update_item(
             details=" · ".join(detail_parts),
         )
         row = conn.execute(ITEM_SELECT_SQL + " WHERE i.id = ?", (item_id,)).fetchone()
+        if row["barcode"]:
+            _upsert_barcode_catalog(
+                conn,
+                barcode=row["barcode"],
+                name=row["name"],
+                brand=row["brand"],
+                unit=row["unit"],
+                package_size=row["package_size"],
+                suggested_category=row["category_name"] or "",
+                image_url=row["image_url"],
+                source="manual",
+            )
     return enrich_item(row)
 
 

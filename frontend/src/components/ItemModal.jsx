@@ -1,30 +1,34 @@
 import { useEffect, useState } from 'react';
-import { Barcode, Search, Trash2, X } from 'lucide-react';
+import { Barcode, ScanBarcode, Search, Trash2, X } from 'lucide-react';
 import { api } from '../api';
 import { COMMON_UNITS } from '../utils';
+import BarcodeScannerModal from './BarcodeScannerModal';
 
-export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
+export default function ItemModal({ item, prefill, meta, onClose, onSave, onDelete }) {
   const isEdit = Boolean(item);
   const [form, setForm] = useState({
-    name: '',
-    brand: '',
-    category_id: meta.categories[0]?.id || '',
-    location_id: meta.locations[0]?.id || '',
-    store_id: meta.stores[0]?.id || '',
-    quantity: '1',
-    unit: 'pcs',
+    name: prefill?.name || '',
+    brand: prefill?.brand || '',
+    category_id: prefill?.category_id ?? meta.categories[0]?.id ?? '',
+    location_id: prefill?.location_id ?? meta.locations[0]?.id ?? '',
+    store_id: prefill?.store_id ?? meta.stores[0]?.id ?? '',
+    quantity: prefill?.quantity ? String(prefill.quantity) : '1',
+    unit: prefill?.unit || 'pcs',
     min_quantity: '1',
     target_quantity: '2',
-    expiry_date: '',
+    expiry_date: prefill?.expiry_date || '',
     estimated_price: '',
-    barcode: '',
-    notes: '',
+    barcode: prefill?.barcode || '',
+    package_size: prefill?.package_size || '',
+    image_url: prefill?.image_url || '',
+    notes: prefill?.package_size ? `Size: ${prefill.package_size}` : '',
     force_shopping: false,
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [lookingUp, setLookingUp] = useState(false);
   const [lookupStatus, setLookupStatus] = useState(null); // { tone: 'success'|'info'|'error', text: string }
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   useEffect(() => {
     if (item) {
@@ -44,6 +48,8 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
             ? String(item.estimated_price)
             : '',
         barcode: item.barcode || '',
+        package_size: item.package_size || '',
+        image_url: item.image_url || '',
         notes: item.notes || '',
         force_shopping: Boolean(item.force_shopping),
       });
@@ -57,6 +63,64 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
     }
   }
 
+  function applyLookupResult(code, res) {
+    if (res?.found && res.source === 'local' && res.item) {
+      const matched = res.item;
+      setForm((prev) => ({
+        ...prev,
+        barcode: code,
+        name: matched.name || prev.name,
+        brand: matched.brand || prev.brand,
+        unit: matched.unit || prev.unit,
+        package_size: matched.package_size || prev.package_size,
+        image_url: matched.image_url || prev.image_url,
+        estimated_price:
+          matched.estimated_price !== null && matched.estimated_price !== undefined
+            ? String(matched.estimated_price)
+            : prev.estimated_price,
+        category_id: matched.category_id ?? prev.category_id,
+        location_id: matched.location_id ?? prev.location_id,
+        store_id: matched.store_id ?? prev.store_id,
+      }));
+      setLookupStatus({
+        tone: 'success',
+        text: `Found in your inventory: "${matched.name}" — details auto-filled.`,
+      });
+    } else if (res?.found && res.suggestion) {
+      const sug = res.suggestion;
+      setForm((prev) => ({
+        ...prev,
+        barcode: code,
+        name: sug.name || prev.name,
+        brand: sug.brand || prev.brand,
+        unit: sug.unit || prev.unit,
+        package_size: sug.package_size || prev.package_size,
+        image_url: sug.image_url || prev.image_url,
+        category_id: sug.suggested_category_id ?? prev.category_id,
+      }));
+      const sourceText =
+        res.source === 'openfoodfacts'
+          ? 'Open Food Facts'
+          : res.source === 'openbeautyfacts'
+          ? 'Open Beauty Facts'
+          : res.source === 'openproductsfacts'
+          ? 'Open Products Facts'
+          : res.source === 'catalog'
+          ? 'Saved Catalog'
+          : res.source;
+      setLookupStatus({
+        tone: 'success',
+        text: `Found via ${sourceText}: "${sug.name || code}" — details auto-filled & cached in DB.`,
+      });
+    } else {
+      setForm((prev) => ({ ...prev, barcode: code }));
+      setLookupStatus({
+        tone: 'info',
+        text: `No product match found for "${code}". Enter details below and save to remember this barcode.`,
+      });
+    }
+  }
+
   async function handleBarcodeLookup() {
     const code = form.barcode.trim();
     if (!code) return;
@@ -64,43 +128,7 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
     setLookupStatus(null);
     try {
       const res = await api.lookupBarcode(code);
-      if (res?.found && res.source === 'local' && res.item) {
-        const matched = res.item;
-        setForm((prev) => ({
-          ...prev,
-          name: matched.name || prev.name,
-          brand: matched.brand || prev.brand,
-          unit: matched.unit || prev.unit,
-          estimated_price:
-            matched.estimated_price !== null && matched.estimated_price !== undefined
-              ? String(matched.estimated_price)
-              : prev.estimated_price,
-          category_id: matched.category_id ?? prev.category_id,
-          location_id: matched.location_id ?? prev.location_id,
-          store_id: matched.store_id ?? prev.store_id,
-        }));
-        setLookupStatus({
-          tone: 'success',
-          text: `Found in your inventory: "${matched.name}" — details auto-filled.`,
-        });
-      } else if (res?.found && res.suggestion) {
-        const sug = res.suggestion;
-        setForm((prev) => ({
-          ...prev,
-          name: sug.name || prev.name,
-          brand: sug.brand || prev.brand,
-          unit: sug.unit || prev.unit,
-        }));
-        setLookupStatus({
-          tone: 'success',
-          text: `Found via ${res.source === 'openfoodfacts' ? 'Open Food Facts' : res.source}: "${sug.name || code}" — fields auto-filled.`,
-        });
-      } else {
-        setLookupStatus({
-          tone: 'info',
-          text: `No product match found for "${code}". Enter details below and save to remember this barcode.`,
-        });
-      }
+      applyLookupResult(code, res);
     } catch (err) {
       setLookupStatus({
         tone: 'error',
@@ -133,6 +161,8 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
         estimated_price: Number.isNaN(parsedPrice) ? null : parsedPrice,
         clear_estimated_price: isEdit && !hasPrice,
         barcode: form.barcode.trim(),
+        package_size: form.package_size.trim(),
+        image_url: form.image_url.trim(),
         notes: form.notes.trim(),
         force_shopping: Boolean(form.force_shopping),
       };
@@ -157,6 +187,19 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
           <div className="modal-body">
             {error && <div className="alert-banner error">{error}</div>}
 
+            {form.image_url && (
+              <div className="modal-product-preview">
+                <img src={form.image_url} alt={form.name || 'Scanned product'} className="scan-product-thumb" />
+                <div className="item-primary">
+                  <strong>{form.name || 'Scanned Product'}</strong>
+                  <div className="item-meta-line">
+                    {form.brand && <span>{form.brand}</span>}
+                    {form.package_size && <span className="meta-tag">{form.package_size}</span>}
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div className="field">
               <label htmlFor="item-barcode">Barcode / UPC (optional)</label>
               <div className="barcode-input-row">
@@ -178,6 +221,16 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
                   />
                 </div>
                 <button
+                  id="item-modal-scan-btn"
+                  type="button"
+                  className="btn btn-soft btn-icon"
+                  onClick={() => setPickerOpen(true)}
+                  title="Scan barcode with camera"
+                  aria-label="Scan barcode with camera"
+                >
+                  <ScanBarcode size={17} />
+                </button>
+                <button
                   id="barcode-lookup-btn"
                   type="button"
                   className="btn btn-secondary btn-sm"
@@ -185,7 +238,7 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
                   disabled={!form.barcode.trim() || lookingUp}
                 >
                   <Search size={14} />
-                  {lookingUp ? 'Looking up...' : 'Lookup'}
+                  {lookingUp ? '...' : 'Lookup'}
                 </button>
               </div>
               {lookupStatus && (
@@ -404,6 +457,18 @@ export default function ItemModal({ item, meta, onClose, onSave, onDelete }) {
           </div>
         </form>
       </div>
+
+      {pickerOpen && (
+        <BarcodeScannerModal
+          meta={meta}
+          mode="pick"
+          onClose={() => setPickerOpen(false)}
+          onPickedBarcode={(code, res) => {
+            setPickerOpen(false);
+            applyLookupResult(code, res);
+          }}
+        />
+      )}
     </div>
   );
 }

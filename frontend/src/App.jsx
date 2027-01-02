@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, setStoredToken } from './api';
 import AuthScreen from './components/AuthScreen';
+import BarcodeScannerModal from './components/BarcodeScannerModal';
 import ChoresView from './components/ChoresView';
 import ExpiringView from './components/ExpiringView';
 import InventoryView from './components/InventoryView';
@@ -58,6 +59,8 @@ export default function App() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
+  const [itemPrefill, setItemPrefill] = useState(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [toast, setToast] = useState('');
 
   const showToast = useCallback((msg) => {
@@ -196,20 +199,31 @@ export default function App() {
     }
     setModalOpen(false);
     setEditingItem(null);
+    setItemPrefill(null);
     await refreshAll();
+  }
+
+  async function handleCreateFromScan(payload) {
+    const created = await api.createItem(payload);
+    showToast(`Saved "${created.name}" to inventory`);
+    await refreshAll();
+    return created;
   }
 
   async function handleDeleteItem(item) {
     await api.deleteItem(item.id);
     setModalOpen(false);
     setEditingItem(null);
+    setItemPrefill(null);
     showToast(`Deleted ${item.name}`);
     await refreshAll();
   }
 
   async function handleAdjustStock(item, delta) {
-    await api.adjustItem(item.id, delta);
+    const updated = await api.adjustItem(item.id, delta);
+    showToast(`${delta > 0 ? '+' : ''}${delta} ${item.name} (${updated.quantity} ${updated.unit})`);
     await refreshAll();
+    return updated;
   }
 
   async function handleToggleShoppingPin(item) {
@@ -315,12 +329,15 @@ export default function App() {
             summary={summary}
             filters={filters}
             onFilterChange={handleFilterChange}
+            onScanClick={() => setScannerOpen(true)}
             onAddClick={() => {
               setEditingItem(null);
+              setItemPrefill(null);
               setModalOpen(true);
             }}
             onEditClick={(item) => {
               setEditingItem(item);
+              setItemPrefill(null);
               setModalOpen(true);
             }}
             onAdjustStock={handleAdjustStock}
@@ -365,6 +382,7 @@ export default function App() {
             activity={activity}
             onEditItem={(item) => {
               setEditingItem(item);
+              setItemPrefill(null);
               setModalOpen(true);
             }}
           />
@@ -385,13 +403,37 @@ export default function App() {
       {modalOpen && (
         <ItemModal
           item={editingItem}
+          prefill={itemPrefill}
           meta={meta}
           onClose={() => {
             setModalOpen(false);
             setEditingItem(null);
+            setItemPrefill(null);
           }}
           onSave={handleSaveItem}
           onDelete={handleDeleteItem}
+        />
+      )}
+
+      {scannerOpen && (
+        <BarcodeScannerModal
+          meta={meta}
+          mode="inventory"
+          onClose={() => setScannerOpen(false)}
+          onSaveNewItem={handleCreateFromScan}
+          onAdjustExisting={handleAdjustStock}
+          onEditExisting={(item) => {
+            setScannerOpen(false);
+            setEditingItem(item);
+            setItemPrefill(null);
+            setModalOpen(true);
+          }}
+          onOpenFullForm={(prefillData) => {
+            setScannerOpen(false);
+            setEditingItem(null);
+            setItemPrefill(prefillData);
+            setModalOpen(true);
+          }}
         />
       )}
 

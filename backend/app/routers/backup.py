@@ -98,6 +98,10 @@ def export_backup_json(_: dict[str, Any] = Depends(auth.get_current_user)) -> Re
             ).fetchall()
         ]
 
+        barcode_catalog = [
+            dict(r) for r in conn.execute("SELECT * FROM barcode_catalog ORDER BY updated_at DESC").fetchall()
+        ]
+
     payload = {
         "app": "hearth",
         "version": 1,
@@ -108,6 +112,7 @@ def export_backup_json(_: dict[str, Any] = Depends(auth.get_current_user)) -> Re
         "items": items,
         "shopping_extras": extras,
         "chores": chores,
+        "barcode_catalog": barcode_catalog,
     }
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     return Response(

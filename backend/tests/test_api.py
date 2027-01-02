@@ -274,6 +274,8 @@ def test_backward_compatible_migrations(tmp_path: Path, monkeypatch: pytest.Monk
         item_cols = {r["name"] for r in migrated.execute("PRAGMA table_info(items)").fetchall()}
         assert "estimated_price" in item_cols
         assert "barcode" in item_cols
+        assert "package_size" in item_cols
+        assert "image_url" in item_cols
 
         extra_cols = {r["name"] for r in migrated.execute("PRAGMA table_info(shopping_extras)").fetchall()}
         assert "estimated_price" in extra_cols
@@ -284,11 +286,14 @@ def test_backward_compatible_migrations(tmp_path: Path, monkeypatch: pytest.Monk
         }
         assert "purchase_history" in tables
         assert "chores" in tables
+        assert "barcode_catalog" in tables
 
         legacy_item = migrated.execute("SELECT * FROM items WHERE name = 'Legacy Oat Milk'").fetchone()
         assert legacy_item is not None
         assert legacy_item["estimated_price"] is None
         assert legacy_item["barcode"] == ""
+        assert legacy_item["package_size"] == ""
+        assert legacy_item["image_url"] == ""
 
 
 def test_budget_prices_purchase_history_and_spend_summary(client: TestClient):
@@ -434,25 +439,50 @@ def test_barcode_lookup_local_off_and_failure(client: TestClient, monkeypatch: p
     assert local_data["source"] == "local"
     assert local_data["item"]["id"] == created["id"]
 
-    # 2. Open Food Facts match (mocked)
+    # 2. Open Food Facts match (mocked) -> stored automatically in SQLite barcode_catalog
     monkeypatch.setattr(
         inventory_router,
         "_lookup_openfoodfacts",
-        lambda code: {"name": "Rolled Oats", "brand": "Quaker", "unit": "box"},
+        lambda code: {
+            "barcode": code,
+            "name": "Rolled Oats",
+            "brand": "Quaker",
+            "unit": "box",
+            "package_size": "500 g",
+            "suggested_category": "Groceries",
+            "image_url": "https://example.com/oats.jpg",
+            "source": "openfoodfacts",
+        },
     )
     off_resp = client.get("/api/inventory/barcode/030000010204", headers=headers)
     assert off_resp.status_code == 200
-    assert off_resp.json() == {
-        "found": True,
-        "source": "openfoodfacts",
-        "suggestion": {"name": "Rolled Oats", "brand": "Quaker", "unit": "box"},
-    }
+    off_data = off_resp.json()
+    assert off_data["found"] is True
+    assert off_data["source"] == "openfoodfacts"
+    assert off_data["suggestion"]["name"] == "Rolled Oats"
+    assert off_data["suggestion"]["package_size"] == "500 g"
+    assert off_data["suggestion"]["suggested_category_id"] is not None
 
-    # 3. Network failure / timeout returns cleanly (never 500)
+    # 3. Subsequent lookup of same barcode hits local SQLite barcode_catalog even when network fails!
     def _boom(_code: str):
         raise TimeoutError("simulated timeout")
 
     monkeypatch.setattr(inventory_router, "_lookup_openfoodfacts", _boom)
+    cached_resp = client.get("/api/inventory/barcode/030000010204", headers=headers)
+    assert cached_resp.status_code == 200
+    cached_data = cached_resp.json()
+    assert cached_data["found"] is True
+    assert cached_data["source"] == "catalog"
+    assert cached_data["suggestion"]["name"] == "Rolled Oats"
+    assert cached_data["suggestion"]["brand"] == "Quaker"
+
+    # Barcode catalog endpoint includes both the manually created item and the scanned product
+    catalog_list = client.get("/api/inventory/barcode-catalog", headers=headers).json()
+    barcodes_in_catalog = {row["barcode"] for row in catalog_list}
+    assert "093966000016" in barcodes_in_catalog
+    assert "030000010204" in barcodes_in_catalog
+
+    # 4. Unknown barcode with network failure returns cleanly (never 500)
     fail_resp = client.get("/api/inventory/barcode/999999999999", headers=headers)
     assert fail_resp.status_code == 200
     assert fail_resp.json() == {"found": False, "source": "none", "suggestion": None}

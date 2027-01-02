@@ -11,6 +11,7 @@ import {
   Package,
   Plus,
   RotateCcw,
+  ScanBarcode,
   Search,
   ShoppingCart,
   SlidersHorizontal,
@@ -24,6 +25,7 @@ export default function InventoryView({
   summary,
   filters,
   onFilterChange,
+  onScanClick,
   onAddClick,
   onEditClick,
   onAdjustStock,
@@ -81,6 +83,15 @@ export default function InventoryView({
         </div>
         <div className="header-actions">
           <button
+            id="scan-barcode-btn"
+            type="button"
+            className="btn btn-soft"
+            onClick={onScanClick}
+          >
+            <ScanBarcode size={17} />
+            Scan
+          </button>
+          <button
             id="quick-audit-toggle"
             type="button"
             className={`btn ${auditMode ? 'btn-primary' : 'btn-secondary'}`}
@@ -88,7 +99,7 @@ export default function InventoryView({
             aria-pressed={auditMode}
           >
             <ClipboardCheck size={16} />
-            {auditMode ? 'Exit Audit' : 'Quick Audit'}
+            {auditMode ? 'Exit' : 'Audit'}
           </button>
           <button
             id="open-shopping-shortcut"
@@ -101,7 +112,7 @@ export default function InventoryView({
           </button>
           <button id="add-item-btn" type="button" className="btn btn-primary" onClick={onAddClick}>
             <Plus size={16} />
-            Add Item
+            Add
           </button>
         </div>
       </div>
