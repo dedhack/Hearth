@@ -26,9 +26,9 @@ Built with **Python (FastAPI)**, **React (Vite + Vanilla CSS)**, and **SQLite** 
    `/volume1/docker/hearth`
 2. Open the **Docker** app in **UGOS Pro**.
 3. Go to **Project** → **Create** and select the `/volume1/docker/hearth` folder (it will automatically detect `docker-compose.yml`).
-4. *(Optional)* Copy `.env.example` to `.env` to change `HEARTH_PORT` (default `8080`) or `TZ` (e.g. `America/Los_Angeles`).
+4. *(Optional)* Copy `.env.example` to `.env` to change `HEARTH_PORT` (default `8420`) or `TZ` (e.g. `Asia/Singapore`).
 5. Click **Deploy**. UGOS Pro will build the single container and start Hearth automatically.
-6. Open `http://<your-nas-ip>:8080` from any phone or computer on your home network (or over Tailscale / VPN).
+6. Open `http://<your-nas-ip>:8420` from any phone or computer on your home network (or over Tailscale / VPN).
 7. On first visit, create the first household **Admin** account (optionally with starter household items so you can explore right away), then add partner/family accounts under **Settings → Household Members**.
 
 ### Option B: SSH into your UGREEN NAS
